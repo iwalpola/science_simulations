@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat Hill – energy transfer and temperature difference</title>
+<style>
+  body{margin:0;background:#0f1720;color:#e8eef5;font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center}
+  main{max-width:40em;padding:24px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Heat Hill</h1>
+  <p>Being built. The physics model is in place and tested; the scene comes next.</p>
+</main>
+<script>
+'use strict';
+/* MODEL:BEGIN
+   ===================================================================
+   THE PHYSICS. No DOM and no canvas in here: test-heat-hill.js runs
+   this block on its own under node.
+
+   Two objects, a (left) and b (right). Energy comes in whole BALLS.
+   Newton's law of cooling, one ball at a time:
+
+       R = k |Ta - Tb|        balls per second, k set by the material
+
+   Each fixed step adds R * STEP to an accumulator; every time it passes
+   1, one ball leaves the HOTTER object (its temperature drops by 1/C at
+   once) and is in flight until it lands in the colder one (whose
+   temperature rises by 1/C then). C is the heat capacity in balls per °C;
+   a fixed object (room, oven) has C = Infinity, so 1/C = 0 and its level
+   never moves.
+
+   The flight time is for looks and for the counter's honesty (it counts
+   balls crossing the finish line); it never changes how many balls go.
+
+   Unlike the scripted stories in this folder this is not a pure function
+   of t: the pupil changes temperatures, objects and materials while it
+   runs, so the state is stepped. It is stepped at a FIXED step with no
+   randomness, so the same inputs always give the same run.
+   =================================================================== */
+const STEP = 1 / 60;               // s of simulated time per physics step
+const EQUILIBRIUM_GAP = 0.5;       // °C: below this no more balls are sent
+const J_PER_BALL = 10;             // for the optional watts line
+const COUNT_WINDOW = 1;            // s: the counter counts arrivals over this
+const COUNT_EVERY = 0.25;          // s: the counter updates 4 times a second
+const TREND_LAG = 2;               // s: the arrow compares with this long ago
+
+const MATERIALS = {
+  metal: { name: 'Metal', k: 0.30 },
+  glass: { name: 'Glass', k: 0.12 },
+  wood:  { name: 'Wood',  k: 0.06 },
+  foam:  { name: 'Foam',  k: 0.02 }
+};
+const OBJECTS = {
+  cup:  { name: 'Small cup', C: 3 },
+  bowl: { name: 'Bowl',      C: 8 },
+  bath: { name: 'Bath',      C: 30 },
+  room: { name: 'Room air',  C: Infinity },
+  oven: { name: 'Oven',      C: Infinity }
+};
+const DEFAULTS = { aT: 80, bT: 20, aObj: 'cup', bObj: 'room', mat: 'metal' };
+
+/* Rate of transfer, balls per second. Depends only on the GAP. */
+function rate(k, Ta, Tb) { return k * Math.abs(Ta - Tb); }
+
+/* Where two objects end up: the heat-capacity-weighted mean.
+   A fixed object wins outright; two fixed ones never move, so the
+   question does not arise for them (the midpoint is returned). */
+function weightedMean(Ta, Ca, Tb, Cb) {
+  const fa = isFinite(Ca), fb = isFinite(Cb);
+  if (!fa && !fb) return (Ta + Tb) / 2;
+  if (!fa) return Ta;
+  if (!fb) return Tb;
+  return (Ca * Ta + Cb * Tb) / (Ca + Cb);
+}
+
+/* Steeper slope, quicker roll: 1.5 s on a flat hill, 0.5 s at 100 °C. */
+function travelTime(gap) { return 1.5 - Math.min(1, Math.abs(gap) / 100); }
+
+function makeState(o) {
+  o = o || {};
+  const aObj = o.aObj || DEFAULTS.aObj, bObj = o.bObj || DEFAULTS.bObj;
+  const s = {
+    n: 0, t: 0,
+    a: { T: o.aT != null ? o.aT : DEFAULTS.aT, C: OBJECTS[aObj].C, obj: aObj },
+    b: { T: o.bT != null ? o.bT : DEFAULTS.bT, C: OBJECTS[bObj].C, obj: bObj },
+    mat: o.mat || DEFAULTS.mat,
+    k: MATERIALS[o.mat || DEFAULTS.mat].k,
+    acc: 0,                 // fractional ball waiting to be released
+    flight: [],             // balls between objects: {id, from, to, t0, t1, Tfrom, Tto}
+    nextId: 0,
+    sent: 0, landed: 0,     // balls released, balls arrived (total)
+    arrivals: [],           // times of recent arrivals, for the counter
+    counter: 0,             // whole balls per second, the big readout
+    trend: '→',
+    hist: [],               // [t, counter] samples, for the trend arrow
+    nextCount: COUNT_EVERY,
+    equilibrium: false
+  };
+  s.equilibrium = gapOf(s) < EQUILIBRIUM_GAP;
+  return s;
+}
+
+function gapOf(s) { return Math.abs(s.a.T - s.b.T); }
+function hotter(s) { return s.a.T >= s.b.T ? 'a' : 'b'; }
+function other(side) { return side === 'a' ? 'b' : 'a'; }
+function theoreticalRate(s) { return s.equilibrium ? 0 : rate(s.k, s.a.T, s.b.T); }
+
+/* One fixed step of STEP seconds. */
+function step(s) {
+  s.n++;
+  s.t = s.n * STEP;
+
+  /* 1. balls that reach the finish line land in their object */
+  if (s.flight.length) {
+    const still = [];
+    for (const f of s.flight) {
+      if (f.t1 <= s.t + 1e-9) {
+        s[f.to].T += 1 / s[f.to].C;
+        s.landed++;
+        s.arrivals.push(f.t1);
+      } else still.push(f);
+    }
+    s.flight = still;
+  }
+
+  /* 2. release from the hotter object, or settle */
+  const gap = gapOf(s);
+  if (gap < EQUILIBRIUM_GAP) {
+    s.acc = 0;
+    if (!s.flight.length && !s.equilibrium) {
+      const m = weightedMean(s.a.T, s.a.C, s.b.T, s.b.C);
+      if (isFinite(s.a.C)) s.a.T = m;
+      if (isFinite(s.b.C)) s.b.T = m;
+      s.equilibrium = true;
+    }
+  } else {
+    s.equilibrium = false;
+    s.acc += rate(s.k, s.a.T, s.b.T) * STEP;
+    while (s.acc >= 1) {
+      s.acc -= 1;
+      const from = hotter(s), to = other(from);
+      const f = { id: s.nextId++, from, to, t0: s.t, t1: s.t + travelTime(gapOf(s)),
+                  Tfrom: s[from].T, Tto: s[to].T };
+      s[from].T -= 1 / s[from].C;
+      s.sent++;
+      s.flight.push(f);
+    }
+  }
+
+  /* 3. the counter: arrivals in the last second, 4 times a second */
+  if (s.t >= s.nextCount - 1e-9) {
+    s.nextCount += COUNT_EVERY;
+    const since = s.t - COUNT_WINDOW;
+    s.arrivals = s.arrivals.filter(x => x > since + 1e-9);
+    s.counter = s.arrivals.length;
+    s.hist.push([s.t, s.counter]);
+    while (s.hist.length && s.hist[0][0] < s.t - TREND_LAG - 1e-9) s.hist.shift();
+    const then = s.hist[0];
+    s.trend = !then || s.t - then[0] < TREND_LAG - 1e-9 ? '→'
+            : s.counter > then[1] ? '↑' : s.counter < then[1] ? '↓' : '→';
+  }
+  return s;
+}
+
+/* Run for `seconds` of simulated time. */
+function run(s, seconds) {
+  const n = Math.round(seconds / STEP);
+  for (let i = 0; i < n; i++) step(s);
+  return s;
+}
+
+/* Balls rolling uphill are never allowed: when the pupil makes the
+   receiving object the hotter one, those still in flight are taken back
+   to where they came from, energy and all, and not counted. */
+function cancelUphill(s) {
+  const keep = [];
+  for (const f of s.flight) {
+    if (s[f.to].T > s[f.from].T) { s[f.from].T += 1 / s[f.from].C; s.sent--; }
+    else keep.push(f);
+  }
+  s.flight = keep;
+}
+
+/* The pupil's controls. Each leaves the run going from where it is. */
+function setTemp(s, side, T) {
+  s[side].T = T;
+  cancelUphill(s);
+  s[side].T = T;          // the slider wins over any ball handed back to it
+  s.equilibrium = gapOf(s) < EQUILIBRIUM_GAP && !s.flight.length;
+  return s;
+}
+function setObject(s, side, obj) {
+  s[side].obj = obj;
+  s[side].C = OBJECTS[obj].C;
+  return s;
+}
+function setMaterial(s, mat) { s.mat = mat; s.k = MATERIALS[mat].k; return s; }
+
+/* Energy held by the finite objects plus what is in flight, in balls,
+   relative to 0 °C. Constant for a closed pair of finite objects. */
+function energyBalls(s) {
+  let E = s.flight.length;
+  if (isFinite(s.a.C)) E += s.a.C * s.a.T;
+  if (isFinite(s.b.C)) E += s.b.C * s.b.T;
+  return E;
+}
+/* MODEL:END */
+</script>
+</body>
+</html>
