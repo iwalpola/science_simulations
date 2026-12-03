@@ -5,16 +5,217 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Heat Hill – energy transfer and temperature difference</title>
 <style>
-  body{margin:0;background:#0f1720;color:#e8eef5;font:20px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-       display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center}
-  main{max-width:40em;padding:24px}
+:root{
+  --paper:#f5f0e6; --ink:#1f2a2c; --muted:#4f585a; --line:#cfc6b3; --card:#fffdf9;
+  --accent:#c4472c; --hot:#E69F00; --cold:#0072B2; --focus:#1a56c8; --pressed:#1f2a2c;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);
+  font:400 clamp(16px, calc(0.6vw + 0.9vh + 3px), 24px)/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh}
+#top{display:grid;grid-template-columns:65fr 35fr;min-height:0}
+#stage{position:relative;min-height:0;min-width:0}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+#side{display:flex;flex-direction:column;gap:.45em;padding:.5em .7em;border-left:1px solid var(--line);background:var(--card);min-height:0;min-width:0}
+
+/* ---- the counter ---- */
+#counters{display:flex;gap:.6em}
+.lane-counter{flex:1;min-width:0;border:2px solid var(--line);border-radius:12px;padding:.25em .6em .35em;background:#fff}
+.lane-counter[hidden]{display:none}
+.ctitle{font-weight:600}
+.bigrow{display:flex;align-items:baseline;gap:.25em;line-height:1}
+.num{font-size:clamp(52px,7.2vh,104px);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.race .num{font-size:clamp(48px,6.2vh,80px)}
+.trend{font-size:clamp(30px,4.2vh,60px);font-weight:700;color:var(--muted)}
+.unit{font-weight:600}
+.total,.watts{font-size:.85em}
+.watts{color:var(--muted)}
+.watts[hidden]{display:none}
+
+/* ---- graphs ---- */
+.graph{position:relative;flex:1 1 0;min-height:110px}
+.graph canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.gtabs{display:flex;gap:.4em}
+.siderow{display:flex;gap:.5em;flex-wrap:wrap}
+
+/* ---- controls ---- */
+#bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.35em 1.1em;padding:.4em .7em .5em;border-top:1px solid var(--line);background:var(--card);position:relative}
+.group{display:flex;align-items:center;gap:.3em}
+.group[hidden]{display:none}
+.glabel{font-weight:600;margin-right:.15em}
+.ctl{display:flex;flex-direction:column;gap:2px}
+.ctl label{font-size:.85em;font-weight:600;white-space:nowrap}
+button,select{font:inherit;color:var(--ink);background:#fff;border:2px solid var(--line);border-radius:10px;
+  min-height:44px;min-width:44px;padding:.15em .65em;cursor:pointer}
+button:hover,select:hover{border-color:var(--ink)}
+button[aria-pressed="true"]{background:var(--pressed);color:#fff;border-color:var(--pressed)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700;min-width:7em}
+select:disabled{opacity:.55;cursor:not-allowed}
+input[type=range]{width:clamp(150px,14vw,280px);height:44px;margin:0;accent-color:var(--ink);cursor:pointer}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+output{font-variant-numeric:tabular-nums}
+#opts{position:absolute;bottom:calc(100% + 6px);right:.7em;background:#fff;border:2px solid var(--ink);border-radius:12px;
+  padding:.5em .8em;display:flex;flex-direction:column;gap:.1em;z-index:5;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+#opts[hidden]{display:none}
+.switch{display:flex;align-items:center;gap:.5em;min-height:44px;cursor:pointer}
+.switch input{width:26px;height:26px;margin:0;accent-color:var(--ink)}
+.opthint{font-size:.75em;color:var(--muted);margin:0 0 .2em 2.1em}
+
+/* ---- dialogs and feedback ---- */
+dialog{border:2px solid var(--ink);border-radius:16px;padding:1em 1.3em;max-width:min(42em,92vw);color:var(--ink);background:var(--card)}
+dialog::backdrop{background:rgba(20,25,26,.45)}
+dialog h2{margin:.1em 0 .4em;font-size:1.3em}
+dialog .row{display:flex;gap:.6em;flex-wrap:wrap;margin:.8em 0 .4em}
+dialog .row button{font-size:1.1em;font-weight:700;flex:1}
+dialog ul{padding-left:1.2em}
+dialog li{margin:.35em 0}
+button.link{background:none;border:none;text-decoration:underline;color:var(--muted)}
+#feedback{position:absolute;left:50%;bottom:.8em;transform:translateX(-50%);max-width:min(46em,94%);
+  background:#fff;border:3px solid var(--ink);border-radius:14px;padding:.55em .9em;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;gap:.8em;align-items:flex-start}
+#feedback[hidden]{display:none}
+#feedback p{margin:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+@media (max-width:1000px), (max-height:560px){
+  #app{height:auto;min-height:100vh}
+  #top{grid-template-columns:1fr}
+  #stage{height:62vh;min-height:340px}
+  #side{border-left:none;border-top:1px solid var(--line)}
+  .graph{flex:none;height:230px}
+}
+@media (prefers-reduced-motion: reduce){ *{transition:none!important} }
 </style>
 </head>
 <body>
-<main>
-  <h1>Heat Hill</h1>
-  <p>Being built. The physics model is in place and tested; the scene comes next.</p>
-</main>
+<div id="app">
+  <div id="top">
+    <main id="stage">
+      <canvas id="scene" role="img" aria-label="Heat Hill scene"></canvas>
+      <div id="feedback" role="status" aria-live="polite" hidden>
+        <p id="feedbackText"></p>
+        <button id="feedbackClose" aria-label="Close this message">✕</button>
+      </div>
+    </main>
+    <aside id="side" aria-label="Counter and graphs">
+      <section id="counters" aria-label="Energy counter">
+        <div class="lane-counter" id="counter0">
+          <div class="ctitle" id="ctitle0">Energy arriving:</div>
+          <div class="bigrow"><span class="num" id="num0" aria-label="balls per second">0</span><span class="trend" id="trend0" aria-label="steady">→</span></div>
+          <div class="unit">balls per second</div>
+          <div class="watts" id="watts0" hidden></div>
+          <div class="total">Total energy transferred: <b id="total0">0</b> balls</div>
+        </div>
+        <div class="lane-counter" id="counter1" hidden>
+          <div class="ctitle" id="ctitle1">Race B</div>
+          <div class="bigrow"><span class="num" id="num1" aria-label="balls per second">0</span><span class="trend" id="trend1" aria-label="steady">→</span></div>
+          <div class="unit">balls per second</div>
+          <div class="watts" id="watts1" hidden></div>
+          <div class="total">Total: <b id="total1">0</b> balls</div>
+        </div>
+      </section>
+      <div class="graph"><canvas id="gTemp" role="img" aria-label="Graph of temperature against time"></canvas></div>
+      <div class="gtabs" role="group" aria-label="Which rate graph to show">
+        <button id="gTabTime" aria-pressed="true">Rate against time</button>
+        <button id="gTabGap" aria-pressed="false">Rate against difference</button>
+      </div>
+      <div class="graph"><canvas id="gRate" role="img" aria-label="Graph of rate against time"></canvas></div>
+      <div class="siderow">
+        <button id="csv" aria-label="Download the data as a CSV file">⬇ Download data (CSV)</button>
+        <button id="limitsBtn" aria-label="Limits of this model">ⓘ Limits of this model</button>
+      </div>
+    </aside>
+  </div>
+
+  <footer id="bar">
+    <div class="group" role="group" aria-label="Mode">
+      <span class="glabel">Mode</span>
+      <button class="mode" data-mode="steady" aria-pressed="false" aria-label="Steady slope mode: both temperatures kept fixed">Steady slope</button>
+      <button class="mode" data-mode="cooling" aria-pressed="true" aria-label="Cooling down mode">Cooling down</button>
+      <button class="mode" data-mode="race" aria-pressed="false" aria-label="Race mode: two set-ups side by side">Race</button>
+    </div>
+    <div class="group" id="laneGroup" role="group" aria-label="Which race the controls change" hidden>
+      <span class="glabel">Controls change</span>
+      <button class="lane" data-lane="0" aria-pressed="true" aria-label="Controls change Race A">Race A</button>
+      <button class="lane" data-lane="1" aria-pressed="false" aria-label="Controls change Race B">Race B</button>
+    </div>
+    <div class="group">
+      <button id="play" class="primary" aria-label="Play">▶ Play</button>
+      <button id="reset" aria-label="Reset">↺ Reset</button>
+    </div>
+    <div class="group" role="group" aria-label="Simulation speed">
+      <span class="glabel">Speed</span>
+      <button class="speed" data-speed="0.5" aria-pressed="false" aria-label="Half speed">½×</button>
+      <button class="speed" data-speed="1" aria-pressed="true" aria-label="Normal speed">1×</button>
+      <button class="speed" data-speed="2" aria-pressed="false" aria-label="Double speed">2×</button>
+    </div>
+    <div class="group">
+      <button id="optBtn" aria-expanded="false" aria-controls="opts" aria-label="Options">⚙ Options</button>
+    </div>
+    <div id="opts" role="group" aria-label="Options" hidden>
+      <label class="switch"><input type="checkbox" id="tLabels" aria-label="Show labels"> Show labels</label>
+      <label class="switch"><input type="checkbox" id="tPredict" aria-label="Predict first"> Predict first</label>
+      <p class="opthint">Each change waits for a prediction.</p>
+      <label class="switch"><input type="checkbox" id="tWatts" aria-label="Show watts"> Show watts (1 ball = 10 J)</label>
+      <label class="switch"><input type="checkbox" id="tReduce" aria-label="Reduce motion"> Reduce motion</label>
+    </div>
+
+    <div class="ctl">
+      <label for="tempA">Left object temperature: <output id="tempAv" for="tempA">80 °C</output></label>
+      <input type="range" id="tempA" min="0" max="100" step="1" value="80" aria-label="Left object temperature in degrees Celsius">
+    </div>
+    <div class="ctl">
+      <label for="tempB">Right object temperature: <output id="tempBv" for="tempB">20 °C</output></label>
+      <input type="range" id="tempB" min="0" max="100" step="1" value="20" aria-label="Right object temperature in degrees Celsius">
+    </div>
+    <div class="ctl">
+      <label for="objA">Left object</label>
+      <select id="objA" aria-label="Left object">
+        <option value="cup">Small cup</option><option value="bowl">Bowl</option>
+        <option value="bath">Bath</option><option value="oven">Oven (fixed)</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <label for="objB">Right object</label>
+      <select id="objB" aria-label="Right object">
+        <option value="cup">Small cup</option><option value="bowl">Bowl</option>
+        <option value="bath">Bath</option><option value="room">Room air (fixed)</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <label for="mat">Material between</label>
+      <select id="mat" aria-label="Material between the objects">
+        <option value="metal">Metal</option><option value="glass">Glass</option>
+        <option value="wood">Wood</option><option value="foam">Foam</option>
+      </select>
+    </div>
+  </footer>
+</div>
+
+<dialog id="predictDlg" aria-labelledby="predictTitle">
+  <h2 id="predictTitle">Predict first</h2>
+  <p id="predictQ"></p>
+  <p><b>Will the counter go up, go down or stay the same?</b></p>
+  <div class="row">
+    <button data-p="up" aria-label="Predict: go up">↑ Go up</button>
+    <button data-p="down" aria-label="Predict: go down">↓ Go down</button>
+    <button data-p="same" aria-label="Predict: stay the same">→ Stay the same</button>
+  </div>
+  <button id="predictCancel" class="link" aria-label="Cancel the change">Cancel the change</button>
+</dialog>
+
+<dialog id="limitsDlg" aria-labelledby="limitsTitle">
+  <h2 id="limitsTitle">Limits of this model</h2>
+  <ul>
+    <li><b>Energy is not really made of balls.</b> In real life energy is transferred by particles bumping into each other (conduction), by liquids and gases moving (convection) and by radiation.</li>
+    <li><b>Real balls would speed up on a steeper slope.</b> Here a steeper slope mainly means <i>more</i> balls each second, not just faster ones. The counter is what matters.</li>
+    <li><b>The numbers are made small</b> so that a run takes under a minute. One ball stands for 10 J. A real cup of tea would need about 100 balls to cool by 1 °C, not 3.</li>
+    <li><b>The room and the oven are treated as so big</b> that their temperature never changes. Really the room warms up a tiny bit.</li>
+    <li><b>Things very close in temperature</b> are counted as the same temperature (less than half a degree apart).</li>
+  </ul>
+  <div class="row"><button id="limitsClose" aria-label="Close">Close</button></div>
+</dialog>
+
 <script>
 'use strict';
 /* MODEL:BEGIN
@@ -50,17 +251,18 @@ const COUNT_EVERY = 0.25;          // s: the counter updates 4 times a second
 const TREND_LAG = 2;               // s: the arrow compares with this long ago
 
 const MATERIALS = {
-  metal: { name: 'Metal', k: 0.30 },
-  glass: { name: 'Glass', k: 0.12 },
-  wood:  { name: 'Wood',  k: 0.06 },
-  foam:  { name: 'Foam',  k: 0.02 }
+  metal: { name: 'Metal', k: 0.30, desc: 'a good conductor' },
+  glass: { name: 'Glass', k: 0.12, desc: 'a poor conductor' },
+  wood:  { name: 'Wood',  k: 0.06, desc: 'an insulator' },
+  foam:  { name: 'Foam',  k: 0.02, desc: 'a very good insulator' }
 };
 const OBJECTS = {
   cup:  { name: 'Small cup', C: 3 },
   bowl: { name: 'Bowl',      C: 8 },
   bath: { name: 'Bath',      C: 30 },
-  room: { name: 'Room air',  C: Infinity },
-  oven: { name: 'Oven',      C: Infinity }
+  room: { name: 'Room air',  C: Infinity, note: 'so big its temperature stays the same' },
+  oven: { name: 'Oven',      C: Infinity, note: 'kept at its temperature' },
+  held: { name: 'Kept steady', C: Infinity, note: 'held at a set temperature' }
 };
 const DEFAULTS = { aT: 80, bT: 20, aObj: 'cup', bObj: 'room', mat: 'metal' };
 
@@ -90,6 +292,7 @@ function makeState(o) {
     b: { T: o.bT != null ? o.bT : DEFAULTS.bT, C: OBJECTS[bObj].C, obj: bObj },
     mat: o.mat || DEFAULTS.mat,
     k: MATERIALS[o.mat || DEFAULTS.mat].k,
+    travelScale: 1,         // >1 slows the balls (reduce motion); never changes the rate
     acc: 0,                 // fractional ball waiting to be released
     flight: [],             // balls between objects: {id, from, to, t0, t1, Tfrom, Tto}
     nextId: 0,
@@ -105,10 +308,16 @@ function makeState(o) {
   return s;
 }
 
+/* Steady slope: both objects held at their temperatures. */
+function holdSteady(s) {
+  for (const side of ['a', 'b']) { s[side].C = Infinity; s[side].obj = 'held'; }
+  return s;
+}
+
 function gapOf(s) { return Math.abs(s.a.T - s.b.T); }
 function hotter(s) { return s.a.T >= s.b.T ? 'a' : 'b'; }
 function other(side) { return side === 'a' ? 'b' : 'a'; }
-function theoreticalRate(s) { return s.equilibrium ? 0 : rate(s.k, s.a.T, s.b.T); }
+function theoreticalRate(s) { return gapOf(s) < EQUILIBRIUM_GAP ? 0 : rate(s.k, s.a.T, s.b.T); }
 
 /* One fixed step of STEP seconds. */
 function step(s) {
@@ -144,7 +353,7 @@ function step(s) {
     while (s.acc >= 1) {
       s.acc -= 1;
       const from = hotter(s), to = other(from);
-      const f = { id: s.nextId++, from, to, t0: s.t, t1: s.t + travelTime(gapOf(s)),
+      const f = { id: s.nextId++, from, to, t0: s.t, t1: s.t + travelTime(gapOf(s)) * s.travelScale,
                   Tfrom: s[from].T, Tto: s[to].T };
       s[from].T -= 1 / s[from].C;
       s.sent++;
@@ -209,7 +418,755 @@ function energyBalls(s) {
   if (isFinite(s.b.C)) E += s.b.C * s.b.T;
   return E;
 }
+
+/* One row of the data log (taken 4 times a second, as the counter updates). */
+function sample(s) {
+  const hot = Math.max(s.a.T, s.b.T), cold = Math.min(s.a.T, s.b.T);
+  return { t: s.t, hot, cold, gap: hot - cold, rate: s.counter };
+}
+
+/* The CSV a pupil downloads: one row per whole second. Comma separated,
+   CRLF line ends, a header row with units; the page adds a UTF-8 byte
+   order mark so Excel reads the ° sign. `logs` is [{name, log}]. */
+function toCSV(logs) {
+  const many = logs.length > 1;
+  const head = (many ? ['Set-up'] : []).concat(['Time (s)', 'Hotter object temperature (°C)',
+    'Colder object temperature (°C)', 'Temperature difference (°C)', 'Rate (balls per second)']);
+  const rows = [head.join(',')];
+  for (const L of logs) for (const e of L.log) {
+    if (Math.abs(e.t - Math.round(e.t)) > 1e-6) continue;
+    rows.push((many ? [L.name] : []).concat([Math.round(e.t), e.hot.toFixed(1), e.cold.toFixed(1),
+      e.gap.toFixed(1), e.rate]).join(','));
+  }
+  return rows.join('\r\n') + '\r\n';
+}
 /* MODEL:END */
+
+/* DRAW:BEGIN
+   ===================================================================
+   THE PICTURE. Pure drawing: every function takes a 2D context and a
+   state, and touches nothing else, so test-heat-hill.js can run it
+   under a stub context. Laid out from the rectangle it is given.
+   =================================================================== */
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const COL = {
+  paper: '#f5f0e6', ink: '#1f2a2c', muted: '#4f585a', line: '#cfc6b3',
+  hot: '#E69F00', hotLine: '#c77800', hotDark: '#8a5300',
+  cold: '#0072B2', coldDark: '#003f63',
+  same: '#8b7cc4', sameDark: '#4b3f80',
+  ball: '#e5531a', ballRim: '#7a2a0b',
+  slope: '#6b543a', hill: 'rgba(150,115,70,0.13)', gate: '#3b4148', accent: '#c4472c'
+};
+function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+function fmtT(T) { return Math.round(T) + ' °C'; }
+
+/* column width stands for how much stuff: a bath is wider than a cup */
+function widthFrac(obj) {
+  const C = OBJECTS[obj].C;
+  return !isFinite(C) ? 0.24 : C >= 30 ? 0.2 : C >= 8 ? 0.13 : 0.085;
+}
+/* hot / cold / same, by temperature, never by position */
+function status(s, side) {
+  const d = s[side].T - s[other(side)].T;
+  return s.equilibrium || Math.abs(d) < EQUILIBRIUM_GAP ? 'same' : d > 0 ? 'hot' : 'cold';
+}
+
+function laneGeom(s, R, fs) {
+  const left = R.x + fs * 3.6, right = R.x + R.w - fs * 1.0;
+  const top = R.y + fs * 4.0, bottom = R.y + R.h - fs * 4.4;
+  const pw = right - left;
+  const wa = Math.max(fs * 2.4, widthFrac(s.a.obj) * pw), wb = Math.max(fs * 2.4, widthFrac(s.b.obj) * pw);
+  const yOf = T => bottom - clamp(T, 0, 100) / 100 * (bottom - top);
+  const A = { x0: left, x1: left + wa }, B = { x0: right - wb, x1: right };
+  return { R, fs, left, right, top, bottom, yOf, A, B,
+    PA: { x: A.x1, y: yOf(s.a.T) }, PB: { x: B.x0, y: yOf(s.b.T) }, r: clamp(fs * 0.45, 5, 12) };
+}
+
+/* Where a ball in flight is drawn: along the slope from its own object's
+   top to the other's, speeding up as it goes, sitting on the slope. */
+function ballPos(g, f, now) {
+  const P0 = f.from === 'a' ? g.PA : g.PB, P1 = f.from === 'a' ? g.PB : g.PA;
+  const u = clamp((now - f.t0) / Math.max(1e-6, f.t1 - f.t0), 0, 1), p = 0.35 * u + 0.65 * u * u;
+  const dx = P1.x - P0.x, dy = P1.y - P0.y, len = Math.hypot(dx, dy) || 1;
+  let nx = dy / len, ny = -dx / len;
+  if (ny > 0) { nx = -nx; ny = -ny; }
+  return { x: P0.x + dx * p + nx * g.r, y: P0.y + dy * p + ny * g.r, ang: (p * len / g.r) * (dx >= 0 ? 1 : -1), p };
+}
+
+function rrect(ctx, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawBall(ctx, x, y, r, ang, plain) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = COL.ball; ctx.fill();
+  ctx.lineWidth = Math.max(1.2, r * 0.18); ctx.strokeStyle = COL.ballRim; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.35, r * 0.3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill();
+  if (!plain) {           // a spot that turns, so the ball is seen to roll
+    ctx.beginPath(); ctx.arc(x + Math.cos(ang) * r * 0.55, y + Math.sin(ang) * r * 0.55, r * 0.17, 0, Math.PI * 2);
+    ctx.fillStyle = COL.ballRim; ctx.fill();
+  }
+}
+
+function pill(ctx, x, y, text, st, fs, align) {
+  ctx.font = `700 ${Math.round(fs * 0.8)}px ${FONT}`;
+  const w = ctx.measureText(text).width + fs * 0.9, h = fs * 1.25;
+  const x0 = align === 'right' ? x - w : x;
+  rrect(ctx, x0, y - h / 2, w, h, h / 2);
+  ctx.fillStyle = st === 'hot' ? COL.hot : st === 'cold' ? COL.cold : COL.same; ctx.fill();
+  ctx.fillStyle = st === 'hot' ? COL.ink : '#fff';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x0 + w / 2, y + 1);
+  return w;
+}
+
+function textBox(ctx, lines, x, y, align, fs) {
+  /* lines: [{t, size, weight}], drawn on a paper-coloured box so the hill
+     line never runs through the words */
+  let w = 0, h = 0;
+  for (const L of lines) { ctx.font = `${L.weight || 400} ${Math.round(fs * L.size)}px ${FONT}`; w = Math.max(w, ctx.measureText(L.t).width); h += fs * L.size * 1.2; }
+  const pad = fs * 0.3, x0 = align === 'right' ? x - w - pad * 2 : align === 'center' ? x - w / 2 - pad : x;
+  rrect(ctx, x0, y - h / 2 - pad, w + pad * 2, h + pad * 2, fs * 0.3);
+  ctx.fillStyle = 'rgba(255,253,249,0.92)'; ctx.fill();
+  let yy = y - h / 2;
+  ctx.fillStyle = COL.ink; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  for (const L of lines) {
+    ctx.font = `${L.weight || 400} ${Math.round(fs * L.size)}px ${FONT}`;
+    const tw = ctx.measureText(L.t).width;
+    ctx.fillText(L.t, x0 + pad + (align === 'right' ? w - tw : align === 'center' ? (w - tw) / 2 : 0), yy);
+    yy += fs * L.size * 1.2;
+  }
+}
+
+function drawLane(ctx, s, R, o) {
+  const fs = o.fs, g = laneGeom(s, R, fs), r = g.r;
+  ctx.save();
+
+  /* temperature axis and faint grid */
+  ctx.font = `${Math.round(fs * 0.72)}px ${FONT}`;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let T = 0; T <= 100; T += 20) {
+    const y = g.yOf(T);
+    ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.globalAlpha = T === 0 ? 1 : 0.6;
+    ctx.beginPath(); ctx.moveTo(g.left - fs * 0.3, y); ctx.lineTo(g.right, y); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.fillStyle = COL.muted;
+    ctx.fillText(T + ' °C', g.left - fs * 0.45, y);
+  }
+
+  /* the hill under the slope */
+  ctx.beginPath(); ctx.moveTo(g.PA.x, g.PA.y); ctx.lineTo(g.PB.x, g.PB.y);
+  ctx.lineTo(g.PB.x, g.bottom); ctx.lineTo(g.PA.x, g.bottom); ctx.closePath();
+  ctx.fillStyle = COL.hill; ctx.fill();
+
+  /* the two columns: height = temperature, width = how much stuff */
+  for (const side of ['a', 'b']) {
+    const c = side === 'a' ? g.A : g.B, st = status(s, side), y = g.yOf(s[side].T), w = c.x1 - c.x0;
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(c.x0, g.top, w, g.bottom - g.top);
+    ctx.fillStyle = st === 'hot' ? COL.hot : st === 'cold' ? COL.cold : COL.same;
+    ctx.fillRect(c.x0, y, w, g.bottom - y);
+    if (st === 'hot') {               // stripes: hot is never shown by colour alone
+      ctx.save(); ctx.beginPath(); ctx.rect(c.x0, y, w, g.bottom - y); ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,0.38)'; ctx.lineWidth = fs * 0.28;
+      const h = g.bottom - y;
+      for (let d = -h; d < w + h; d += fs * 0.95) { ctx.beginPath(); ctx.moveTo(c.x0 + d, g.bottom); ctx.lineTo(c.x0 + d + h, y); ctx.stroke(); }
+      ctx.restore();
+    }
+    ctx.strokeStyle = st === 'hot' ? COL.hotDark : st === 'cold' ? COL.coldDark : COL.sameDark;
+    ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(c.x0, y); ctx.lineTo(c.x1, y); ctx.stroke();
+    ctx.strokeStyle = COL.ink; ctx.lineWidth = 2; ctx.strokeRect(c.x0, g.top, w, g.bottom - g.top);
+  }
+
+  /* the slope */
+  ctx.strokeStyle = COL.slope; ctx.lineWidth = Math.max(3, fs * 0.24); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(g.PA.x, g.PA.y); ctx.lineTo(g.PB.x, g.PB.y); ctx.stroke();
+
+  const gap = gapOf(s), hs = hotter(s), cs = other(hs);
+  const Ph = hs === 'a' ? g.PA : g.PB, Pc = cs === 'a' ? g.PA : g.PB, Cc = cs === 'a' ? g.A : g.B;
+  const flat = s.equilibrium || gap < EQUILIBRIUM_GAP;
+
+  /* the gate: its opening shows the material */
+  const M = { x: (g.PA.x + g.PB.x) / 2, y: (g.PA.y + g.PB.y) / 2 };
+  const open = 2 * r * (1.25 + 8 * s.k), GH = 2 * r * 5.2, GW = r * 2.6;
+  ctx.strokeStyle = COL.gate; ctx.lineWidth = 2; ctx.globalAlpha = 0.55;
+  ctx.beginPath(); ctx.moveTo(M.x - GW / 2, M.y + r * 0.3); ctx.lineTo(M.x - GW / 2, M.y - GH); ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  /* finish line, where balls enter the colder object */
+  if (!flat) {
+    const fx = Pc.x, fh = r * 3;
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = i % 2 ? '#fff' : COL.ink;
+      ctx.fillRect(fx - r * 0.25, Pc.y - fh + i * fh / 6, r * 0.5, fh / 6);
+    }
+    if (o.labels) {
+      ctx.font = `600 ${Math.round(fs * 0.62)}px ${FONT}`; ctx.fillStyle = COL.ink;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText('finish line', fx, Pc.y - fh - fs * 0.15);
+    }
+  }
+
+  /* arrivals: a ripple where each ball lands */
+  if (!o.reduce) for (const ta of s.arrivals) {
+    const k = (o.now - ta) / 0.4;
+    if (k < 0 || k > 1) continue;
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = COL.ball; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(Pc.x + (cs === 'b' ? 1 : -1) * r, Pc.y, r * (0.8 + 1.8 * k), Math.PI, 2 * Math.PI); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  /* the balls of energy. Above maxBalls, one drawn ball stands for several
+     (only every group-th is drawn); the counter always counts every one. */
+  const group = Math.max(1, Math.ceil(s.flight.length / o.maxBalls));
+  let drawn = 0;
+  for (const f of s.flight) {
+    if (f.id % group) continue;
+    const p = ballPos(g, f, o.now);
+    drawBall(ctx, p.x, p.y, r, p.ang, o.reduce);
+    drawn++;
+  }
+
+  /* the gate's door, in front of the balls that pass under it */
+  ctx.save();
+  ctx.beginPath(); ctx.rect(M.x - GW / 2, M.y - GH, GW, GH - open); ctx.clip();
+  ctx.fillStyle = '#d8d2c6'; ctx.fillRect(M.x - GW / 2, M.y - GH, GW, GH - open);
+  ctx.strokeStyle = COL.gate; ctx.lineWidth = 1.5;
+  for (let d = -GH; d < GW + GH; d += r * 0.8) { ctx.beginPath(); ctx.moveTo(M.x - GW / 2 + d, M.y - GH); ctx.lineTo(M.x - GW / 2 + d - GH, M.y); ctx.stroke(); }
+  ctx.restore();
+  ctx.strokeStyle = COL.gate; ctx.lineWidth = 2.5;
+  ctx.strokeRect(M.x - GW / 2, M.y - GH, GW, GH - open);
+  ctx.beginPath(); ctx.moveTo(M.x + GW / 2, M.y - GH); ctx.lineTo(M.x + GW / 2, M.y + r * 0.3); ctx.stroke();
+  const mat = MATERIALS[s.mat];
+  textBox(ctx, [{ t: (o.labels ? 'Gate: ' : '') + mat.name, size: 0.8, weight: 700 }, { t: mat.desc, size: 0.66 }],
+    M.x, M.y + fs * 1.7, 'center', fs);
+
+  /* the temperature difference, on the colder side */
+  if (!flat && gap >= 1) {
+    const bx = (Cc.x0 + Cc.x1) / 2;
+    ctx.setLineDash([fs * 0.35, fs * 0.3]); ctx.strokeStyle = COL.ink; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(Ph.x, Ph.y); ctx.lineTo(bx, Ph.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.lineWidth = 2.5; ctx.beginPath();
+    ctx.moveTo(bx - fs * 0.3, Ph.y); ctx.lineTo(bx, Ph.y); ctx.lineTo(bx, Pc.y); ctx.lineTo(bx - fs * 0.3, Pc.y);
+    ctx.moveTo(bx + fs * 0.3, Ph.y); ctx.lineTo(bx, Ph.y); ctx.moveTo(bx + fs * 0.3, Pc.y); ctx.lineTo(bx, Pc.y);
+    ctx.stroke();
+    const tx = cs === 'b' ? bx - fs * 0.6 : bx + fs * 0.6;
+    textBox(ctx, [{ t: 'Temperature difference:', size: 0.66, weight: 600 }, { t: fmtT(gap), size: 1.05, weight: 800 }],
+      tx, (Ph.y + Pc.y) / 2, cs === 'b' ? 'right' : 'left', fs);
+  }
+
+  /* labels under each column: name, temperature, HOT / COLD */
+  for (const side of ['a', 'b']) {
+    const c = side === 'a' ? g.A : g.B, al = side === 'a' ? 'left' : 'right', x = side === 'a' ? c.x0 : c.x1;
+    const st = status(s, side), ob = OBJECTS[s[side].obj];
+    ctx.textAlign = al; ctx.textBaseline = 'middle'; ctx.fillStyle = COL.ink;
+    ctx.font = `600 ${Math.round(fs * 0.9)}px ${FONT}`;
+    ctx.fillText(ob.name, x, g.bottom + fs * 0.85);
+    ctx.font = `800 ${Math.round(fs * 1.25)}px ${FONT}`;
+    const tt = fmtT(s[side].T), tw = ctx.measureText(tt).width;
+    ctx.fillText(tt, x, g.bottom + fs * 2.2);
+    const word = st === 'hot' ? 'HOT' : st === 'cold' ? 'COLD' : 'SAME';
+    pill(ctx, side === 'a' ? x + tw + fs * 0.4 : x - tw - fs * 0.4, g.bottom + fs * 2.2, word, st, fs, al);
+    if (ob.note) {
+      ctx.font = `${Math.round(fs * 0.62)}px ${FONT}`; ctx.fillStyle = COL.muted;
+      ctx.textAlign = al; ctx.textBaseline = 'middle';
+      ctx.fillText(ob.note, x, g.bottom + fs * 3.5);
+    }
+  }
+
+  /* lane title (race), group note, equilibrium banner */
+  let yTop = R.y + fs * 0.35;
+  if (o.title) {
+    ctx.font = `800 ${Math.round(fs * 0.95)}px ${FONT}`; ctx.fillStyle = COL.ink;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(o.title, R.x + fs * 0.6, yTop);
+    yTop += fs * 1.35;
+  }
+  if (group > 1) {
+    ctx.font = `${Math.round(fs * 0.62)}px ${FONT}`; ctx.fillStyle = COL.muted;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+    ctx.fillText('each ball drawn stands for ' + group + ' balls of energy', R.x + R.w - fs * 0.6, R.y + fs * 0.35);
+  }
+  if (s.equilibrium) {
+    textBox(ctx, [{ t: 'Same temperature – no more energy transfer', size: 0.85, weight: 800 },
+                  { t: '(thermal equilibrium)', size: 0.75, weight: 600 }],
+      R.x + R.w / 2, yTop + fs * 1.3, 'center', fs);
+  }
+  if (o.selected) {
+    ctx.strokeStyle = COL.accent; ctx.lineWidth = 4;
+    rrect(ctx, R.x + 3, R.y + 3, R.w - 6, R.h - 6, fs * 0.5); ctx.stroke();
+  }
+  ctx.restore();
+  return { g, drawn, group };
+}
+
+/* The key: every part of the picture and the physics it stands for. */
+function drawKey(ctx, W, fs) {
+  const items = [
+    { ball: true, t: '= energy (one packet)' },
+    { t: 'Height of a column = its temperature' },
+    { t: 'Width = how much stuff' },
+    { t: 'Slope = temperature difference' },
+    { t: 'Gate = the material between' },
+    { t: 'Counter = how fast energy is transferred' }
+  ];
+  const f = fs * 0.74, r = fs * 0.36, gapX = fs * 1.1, lineH = f * 1.55;
+  ctx.font = `600 ${Math.round(f)}px ${FONT}`;
+  let x = fs * 0.6, y = fs * 0.35 + lineH / 2;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  for (const it of items) {
+    const w = ctx.measureText(it.t).width + (it.ball ? r * 2 + fs * 0.3 : 0);
+    if (x + w > W - fs * 0.6 && x > fs * 0.6) { x = fs * 0.6; y += lineH; }
+    if (it.ball) { drawBall(ctx, x + r, y, r, 0, true); x += r * 2 + fs * 0.3; }
+    ctx.fillStyle = COL.ink; ctx.font = `600 ${Math.round(f)}px ${FONT}`;
+    ctx.fillText(it.t, x, y);
+    x += ctx.measureText(it.t).width + gapX;
+  }
+  const h = y + lineH / 2 + fs * 0.25;
+  ctx.strokeStyle = COL.line; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, h); ctx.lineTo(W, h); ctx.stroke();
+  return h;
+}
+
+/* The whole scene: key across the top, one lane or two side by side. */
+function drawScene(ctx, W, H, states, o) {
+  ctx.fillStyle = COL.paper; ctx.fillRect(0, 0, W, H);
+  const keyH = o.labels ? drawKey(ctx, W, o.fs) : 0;
+  const n = states.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const R = { x: W * i / n, y: keyH, w: W / n, h: H - keyH };
+    out.push(drawLane(ctx, states[i], R, Object.assign({}, o, {
+      title: o.titles ? o.titles[i] : '', selected: n > 1 && o.sel === i })));
+    if (i) { ctx.strokeStyle = COL.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(R.x, keyH); ctx.lineTo(R.x, H); ctx.stroke(); }
+  }
+  if (o.hint) {
+    ctx.font = `800 ${Math.round(o.fs * 1.1)}px ${FONT}`;
+    const w = ctx.measureText(o.hint).width + o.fs * 1.6, h = o.fs * 2;
+    rrect(ctx, W / 2 - w / 2, keyH + (H - keyH) * 0.42 - h / 2, w, h, h / 2);
+    ctx.fillStyle = 'rgba(31,42,44,0.85)'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(o.hint, W / 2, keyH + (H - keyH) * 0.42 + 1);
+  }
+  return out;
+}
+
+/* ---- graphs: plain canvas, titled axes with units ---- */
+function niceStep(range, n) {
+  const raw = range / n, steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
+  for (const st of steps) if (st >= raw) return st;
+  return 1000;
+}
+function graphFrame(ctx, W, H, fs, o) {
+  const L = fs * 3.3, Rm = fs * 0.9, T = fs * 1.9, B = fs * 2.5;
+  const px = x => L + (x - o.x0) / (o.x1 - o.x0) * (W - L - Rm);
+  const py = y => H - B - (y - o.y0) / (o.y1 - o.y0) * (H - B - T);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = COL.ink; ctx.font = `700 ${Math.round(fs * 0.95)}px ${FONT}`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(o.title, fs * 0.4, fs * 0.85);
+  ctx.font = `${Math.round(fs * 0.78)}px ${FONT}`; ctx.fillStyle = COL.muted;
+  ctx.strokeStyle = '#e6e0d4'; ctx.lineWidth = 1;
+  ctx.textAlign = 'right';
+  for (let y = o.y0; y <= o.y1 + 1e-9; y += o.yStep) {
+    ctx.beginPath(); ctx.moveTo(L, py(y)); ctx.lineTo(W - Rm, py(y)); ctx.stroke();
+    ctx.fillText(String(y), L - fs * 0.3, py(y));
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  const first = Math.ceil(o.x0 / o.xStep) * o.xStep;
+  for (let x = first; x <= o.x1 + 1e-9; x += o.xStep) {
+    ctx.beginPath(); ctx.moveTo(px(x), T); ctx.lineTo(px(x), H - B); ctx.stroke();
+    ctx.fillText(String(Math.round(x)), px(x), H - B + fs * 0.2);
+  }
+  ctx.strokeStyle = COL.ink; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(L, T); ctx.lineTo(L, H - B); ctx.lineTo(W - Rm, H - B); ctx.stroke();
+  ctx.fillStyle = COL.ink; ctx.font = `600 ${Math.round(fs * 0.8)}px ${FONT}`;
+  ctx.textBaseline = 'bottom'; ctx.fillText(o.xLabel, (L + W - Rm) / 2, H - fs * 0.1);
+  ctx.save(); ctx.translate(fs * 0.25, (T + H - B) / 2); ctx.rotate(-Math.PI / 2);
+  ctx.textBaseline = 'top'; ctx.fillText(o.yLabel, 0, 0); ctx.restore();
+  return { px, py, L, T, B, Rm };
+}
+function timeWindow(log) {
+  const tNow = log.length ? log[log.length - 1].t : 0;
+  const x1 = Math.max(60, tNow), x0 = Math.max(0, x1 - 120);
+  return { x0, x1, pts: log.filter(e => e.t >= x0 - 1e-9) };
+}
+function emptyNote(ctx, W, H, fs, fr, text) {
+  ctx.fillStyle = COL.muted; ctx.font = `${Math.round(fs * 0.8)}px ${FONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, (fr.L + W - fr.Rm) / 2, (fr.T + H - fr.B) / 2);
+}
+function drawTempGraph(ctx, W, H, fs, log, title) {
+  const tw = timeWindow(log);
+  const fr = graphFrame(ctx, W, H, fs, { title: title || 'Temperature against time', xLabel: 'Time (s)',
+    yLabel: 'Temperature (°C)', x0: tw.x0, x1: tw.x1, xStep: niceStep(tw.x1 - tw.x0, 6), y0: 0, y1: 100, yStep: 20 });
+  const P = tw.pts;
+  if (P.length < 2) { emptyNote(ctx, W, H, fs, fr, 'Press Play to collect data'); return fr; }
+  ctx.beginPath();
+  P.forEach((e, i) => i ? ctx.lineTo(fr.px(e.t), fr.py(e.hot)) : ctx.moveTo(fr.px(e.t), fr.py(e.hot)));
+  for (let i = P.length - 1; i >= 0; i--) ctx.lineTo(fr.px(P[i].t), fr.py(P[i].cold));
+  ctx.closePath(); ctx.fillStyle = 'rgba(139,124,196,0.22)'; ctx.fill();
+  for (const [key, col] of [['hot', COL.hotLine], ['cold', COL.cold]]) {
+    ctx.beginPath();
+    P.forEach((e, i) => i ? ctx.lineTo(fr.px(e.t), fr.py(e[key])) : ctx.moveTo(fr.px(e.t), fr.py(e[key])));
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+  }
+  const mid = P[Math.floor(P.length * 0.5)];
+  if (fr.py(mid.cold) - fr.py(mid.hot) > fs * 1.3) {
+    ctx.fillStyle = COL.sameDark; ctx.font = `600 ${Math.round(fs * 0.72)}px ${FONT}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('temperature difference', fr.px(mid.t), (fr.py(mid.hot) + fr.py(mid.cold)) / 2);
+  }
+  /* legend, words as well as colours */
+  ctx.font = `600 ${Math.round(fs * 0.72)}px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  let lx = W - fr.Rm;
+  for (const [t, col] of [['colder object', COL.cold], ['hotter object', COL.hotLine]]) {
+    ctx.fillStyle = COL.ink; ctx.fillText(t, lx, fs * 0.85);
+    lx -= ctx.measureText(t).width + fs * 0.3;
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(lx - fs * 1.1, fs * 0.85); ctx.lineTo(lx, fs * 0.85); ctx.stroke();
+    lx -= fs * 1.7;
+  }
+  return fr;
+}
+function rateMax(vals) { const m = Math.max(10, ...vals); return Math.ceil(m / 5) * 5; }
+function drawRateGraph(ctx, W, H, fs, log, title) {
+  const tw = timeWindow(log), P = tw.pts, y1 = rateMax(P.map(e => e.rate));
+  const fr = graphFrame(ctx, W, H, fs, { title: title || 'Rate against time', xLabel: 'Time (s)',
+    yLabel: 'Rate (balls per second)', x0: tw.x0, x1: tw.x1, xStep: niceStep(tw.x1 - tw.x0, 6), y0: 0, y1, yStep: niceStep(y1, 4) });
+  if (P.length < 2) { emptyNote(ctx, W, H, fs, fr, 'Press Play to collect data'); return fr; }
+  ctx.beginPath();
+  P.forEach((e, i) => i ? ctx.lineTo(fr.px(e.t), fr.py(e.rate)) : ctx.moveTo(fr.px(e.t), fr.py(e.rate)));
+  ctx.strokeStyle = COL.ball; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+  return fr;
+}
+function drawScatter(ctx, W, H, fs, log, title) {
+  const y1 = rateMax(log.map(e => e.rate));
+  const fr = graphFrame(ctx, W, H, fs, { title: title || 'Rate against temperature difference',
+    xLabel: 'Temperature difference (°C)', yLabel: 'Rate (balls per second)',
+    x0: 0, x1: 100, xStep: 20, y0: 0, y1, yStep: niceStep(y1, 4) });
+  if (log.length < 2) { emptyNote(ctx, W, H, fs, fr, 'Press Play to collect points'); return fr; }
+  ctx.fillStyle = COL.ball;
+  for (const e of log) { ctx.beginPath(); ctx.arc(fr.px(Math.min(100, e.gap)), fr.py(e.rate), Math.max(2.5, fs * 0.18), 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = COL.muted; ctx.font = `italic ${Math.round(fs * 0.72)}px ${FONT}`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillText('Do the points make a straight line through zero?', fr.L + fs * 0.4, fr.T + fs * 0.2);
+  return fr;
+}
+/* DRAW:END */
+
+/* ===================================================================
+   THE PAGE: controls, the loop, prediction, CSV. All DOM lives here.
+   =================================================================== */
+const $ = id => document.getElementById(id);
+const ui = { mode: 'cooling', running: false, speed: 1, sel: 0, labels: true, predict: false,
+             watts: false, reduce: false, graph2: 'time' };
+const OPT_KEYS = ['labels', 'predict', 'watts', 'reduce'];
+(function loadOpts() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('heatHill.options') || '{}') || {}; } catch (e) { saved = {}; }
+  for (const k of OPT_KEYS) if (typeof saved[k] === 'boolean') ui[k] = saved[k];
+  if (typeof saved.reduce !== 'boolean') {
+    try { ui.reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+  }
+})();
+function saveOpts() {
+  try { const o = {}; for (const k of OPT_KEYS) o[k] = ui[k]; localStorage.setItem('heatHill.options', JSON.stringify(o)); } catch (e) {}
+}
+
+function freshCfg(mat) { return { aT: DEFAULTS.aT, bT: DEFAULTS.bT, aObj: DEFAULTS.aObj, bObj: DEFAULTS.bObj, mat }; }
+const cfgs = [freshCfg('metal'), freshCfg('foam')];
+let lanes = [], simAcc = 0, lastTs = null, graphDirty = true, pending = null, feedbackDue = null, feedbackTimer = 0;
+const LETTER = ['A', 'B'];
+const MAX_LOG = 4800;      // 20 minutes at 4 samples a second
+
+function makeLane(cfg) {
+  const s = makeState(cfg);
+  if (ui.mode === 'steady') holdSteady(s);
+  s.travelScale = ui.reduce ? 1.5 : 1;
+  const lane = { cfg, s, log: [] };
+  lane.log.push(sample(s));
+  return lane;
+}
+function buildLanes() {
+  lanes = (ui.mode === 'race' ? [0, 1] : [0]).map(i => makeLane(cfgs[i]));
+  if (ui.sel >= lanes.length) ui.sel = 0;
+  simAcc = 0; graphDirty = true;
+}
+
+/* ---- the loop: fixed steps, speed-multiplier of them per real second ---- */
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const dt = lastTs == null ? 0 : Math.min(0.1, (ts - lastTs) / 1000);   // clamp after a hidden tab
+  lastTs = ts;
+  if (ui.running) {
+    simAcc += dt * ui.speed;
+    let guard = 0;
+    while (simAcc >= STEP && guard++ < 20) {
+      simAcc -= STEP;
+      for (const L of lanes) {
+        step(L.s);
+        if (L.s.n % 15 === 0) {        // every 0.25 s, as the counter updates
+          L.log.push(sample(L.s));
+          if (L.log.length > MAX_LOG) L.log.shift();
+          graphDirty = true;
+        }
+      }
+    }
+    if (guard >= 20) simAcc = 0;
+  }
+  checkFeedback();
+  updateCounters();
+  syncControls();
+  render();
+  if (graphDirty) { drawGraphs(); graphDirty = false; }
+}
+
+/* ---- canvases ---- */
+const scene = $('scene'), sctx = scene.getContext('2d');
+const gTemp = $('gTemp'), gRate = $('gRate'), tctx = gTemp.getContext('2d'), rctx = gRate.getContext('2d');
+function fit(cv) {
+  const r = cv.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv._w = r.width; cv._h = r.height;
+  cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr));
+  cv.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function fitAll() { fit(scene); fit(gTemp); fit(gRate); graphDirty = true; }
+if (window.ResizeObserver) {
+  const ro = new ResizeObserver(fitAll);
+  ro.observe($('stage')); for (const g of document.querySelectorAll('.graph')) ro.observe(g);
+} else window.addEventListener('resize', fitAll);
+
+function laneTitle(i) {
+  const c = lanes[i].cfg;
+  return 'Race ' + LETTER[i] + ': ' + MATERIALS[c.mat].name;
+}
+function render() {
+  const W = scene._w, H = scene._h;
+  if (!W || !H) return;
+  const fs = clamp(Math.min(H / 34, W / (ui.mode === 'race' ? 40 : 52)), 13, 26);
+  const s0 = lanes[0].s;
+  const hint = !ui.running ? (s0.n === 0 ? 'Press Play to start' : 'Paused') : '';
+  drawScene(sctx, W, H, lanes.map(L => L.s), {
+    fs, now: s0.t + (ui.running ? simAcc : 0), labels: ui.labels, reduce: ui.reduce,
+    maxBalls: ui.reduce ? 60 : 300, titles: lanes.length > 1 ? lanes.map((L, i) => laneTitle(i)) : null,
+    sel: ui.sel, hint });
+}
+function drawGraphs() {
+  const L = lanes[ui.sel], tag = lanes.length > 1 ? ' (Race ' + LETTER[ui.sel] + ')' : '';
+  if (gTemp._w) drawTempGraph(tctx, gTemp._w, gTemp._h, clamp(Math.min(gTemp._h / 12, gTemp._w / 24), 12, 20), L.log, 'Temperature against time' + tag);
+  if (gRate._w) {
+    const fs = clamp(Math.min(gRate._h / 12, gRate._w / 24), 12, 20);
+    if (ui.graph2 === 'time') drawRateGraph(rctx, gRate._w, gRate._h, fs, L.log, 'Rate against time' + tag);
+    else drawScatter(rctx, gRate._w, gRate._h, fs, L.log, 'Rate against temperature difference' + tag);
+  }
+  gRate.setAttribute('aria-label', ui.graph2 === 'time' ? 'Graph of rate against time' : 'Graph of rate against temperature difference');
+}
+
+/* ---- counters ---- */
+const shown = {};
+function setText(id, t) { if (shown[id] !== t) { shown[id] = t; $(id).textContent = t; } }
+function updateCounters() {
+  $('counters').classList.toggle('race', lanes.length > 1);
+  $('counter1').hidden = lanes.length < 2;
+  lanes.forEach((L, i) => {
+    const s = L.s;
+    setText('ctitle' + i, lanes.length > 1 ? laneTitle(i) + ' – energy arriving:' : 'Energy arriving:');
+    setText('num' + i, String(s.counter));
+    setText('trend' + i, s.trend);
+    $('trend' + i).setAttribute('aria-label', s.trend === '↑' ? 'going up' : s.trend === '↓' ? 'going down' : 'steady');
+    setText('total' + i, String(s.landed));
+    $('watts' + i).hidden = !ui.watts;
+    setText('watts' + i, '= ' + s.counter * J_PER_BALL + ' joules per second (' + s.counter * J_PER_BALL + ' W)');
+  });
+  if (!(Math.floor(performance.now() / 1000) % 2) && shown.ariaAt !== Math.floor(performance.now() / 2000)) {
+    shown.ariaAt = Math.floor(performance.now() / 2000);
+    scene.setAttribute('aria-label', lanes.map((L, i) => {
+      const s = L.s, pre = lanes.length > 1 ? 'Race ' + LETTER[i] + ': ' : '';
+      return pre + 'left ' + OBJECTS[s.a.obj].name + ' at ' + fmtT(s.a.T) + ' (' + status(s, 'a') + '), right ' +
+        OBJECTS[s.b.obj].name + ' at ' + fmtT(s.b.T) + ' (' + status(s, 'b') + '), material ' + MATERIALS[s.mat].name +
+        ', ' + s.counter + ' balls of energy per second' + (s.equilibrium ? ', same temperature, no more energy transfer' : '');
+    }).join('. '));
+  }
+}
+
+/* ---- controls ---- */
+const ctl = { tempA: $('tempA'), tempB: $('tempB'), objA: $('objA'), objB: $('objB'), mat: $('mat') };
+let dragging = null;
+for (const side of ['a', 'b']) {
+  const el = side === 'a' ? ctl.tempA : ctl.tempB, out = $(side === 'a' ? 'tempAv' : 'tempBv');
+  el.addEventListener('pointerdown', () => { dragging = side; });
+  el.addEventListener('input', () => {
+    out.textContent = el.value + ' °C';
+    if (!ui.predict) applyChange({ kind: 'temp', side, value: +el.value });
+  });
+  el.addEventListener('change', () => {
+    dragging = null;
+    if (ui.predict) askPredict({ kind: 'temp', side, value: +el.value });
+  });
+  const sel = side === 'a' ? ctl.objA : ctl.objB;
+  sel.addEventListener('change', () => onChange({ kind: 'obj', side, value: sel.value }));
+}
+window.addEventListener('pointerup', () => { dragging = null; });
+window.addEventListener('pointercancel', () => { dragging = null; });
+ctl.mat.addEventListener('change', () => onChange({ kind: 'mat', value: ctl.mat.value }));
+
+function onChange(ch) { if (ui.predict) askPredict(ch); else applyChange(ch); }
+function applyChange(ch) {
+  const L = lanes[ui.sel], c = L.cfg, s = L.s;
+  if (ch.kind === 'temp') { c[ch.side + 'T'] = ch.value; setTemp(s, ch.side, ch.value); }
+  else if (ch.kind === 'obj') { c[ch.side + 'Obj'] = ch.value; if (ui.mode !== 'steady') setObject(s, ch.side, ch.value); }
+  else if (ch.kind === 'mat') { c.mat = ch.value; setMaterial(s, ch.value); }
+}
+function syncControls() {
+  const L = lanes[ui.sel], s = L.s;
+  for (const side of ['a', 'b']) {
+    const el = side === 'a' ? ctl.tempA : ctl.tempB;
+    if (dragging !== side || pending) {
+      const v = String(Math.round(s[side].T));
+      if (el.value !== v) el.value = v;
+      setText(side === 'a' ? 'tempAv' : 'tempBv', v + ' °C');
+    }
+    const sel = side === 'a' ? ctl.objA : ctl.objB, want = L.cfg[side + 'Obj'];
+    if (!pending && sel.value !== want) sel.value = want;
+    sel.disabled = ui.mode === 'steady';
+  }
+  if (!pending && ctl.mat.value !== L.cfg.mat) ctl.mat.value = L.cfg.mat;
+}
+
+function setRunning(on) {
+  ui.running = on;
+  const b = $('play');
+  b.textContent = on ? '⏸ Pause' : '▶ Play';
+  b.setAttribute('aria-label', on ? 'Pause' : 'Play');
+}
+$('play').addEventListener('click', () => setRunning(!ui.running));
+$('reset').addEventListener('click', reset);
+function reset() { buildLanes(); setRunning(false); feedbackDue = null; hideFeedback(); }
+
+function pressed(sel, test) { for (const b of document.querySelectorAll(sel)) b.setAttribute('aria-pressed', String(test(b))); }
+for (const b of document.querySelectorAll('.mode')) b.addEventListener('click', () => {
+  ui.mode = b.dataset.mode; ui.sel = 0;
+  pressed('.mode', x => x.dataset.mode === ui.mode);
+  pressed('.lane', x => +x.dataset.lane === ui.sel);
+  $('laneGroup').hidden = ui.mode !== 'race';
+  reset();
+});
+for (const b of document.querySelectorAll('.lane')) b.addEventListener('click', () => {
+  ui.sel = +b.dataset.lane; pressed('.lane', x => +x.dataset.lane === ui.sel); graphDirty = true;
+});
+for (const b of document.querySelectorAll('.speed')) b.addEventListener('click', () => {
+  ui.speed = +b.dataset.speed; pressed('.speed', x => +x.dataset.speed === ui.speed);
+});
+$('gTabTime').addEventListener('click', () => { ui.graph2 = 'time'; pressed('.gtabs button', x => x.id === 'gTabTime'); graphDirty = true; });
+$('gTabGap').addEventListener('click', () => { ui.graph2 = 'gap'; pressed('.gtabs button', x => x.id === 'gTabGap'); graphDirty = true; });
+
+/* options */
+const optBtn = $('optBtn'), opts = $('opts');
+optBtn.addEventListener('click', e => { e.stopPropagation(); opts.hidden = !opts.hidden; optBtn.setAttribute('aria-expanded', String(!opts.hidden)); });
+document.addEventListener('click', e => { if (!opts.hidden && !opts.contains(e.target) && e.target !== optBtn) { opts.hidden = true; optBtn.setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !opts.hidden) { opts.hidden = true; optBtn.setAttribute('aria-expanded', 'false'); optBtn.focus(); }
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (e.key === ' ' && !['input', 'select', 'button', 'textarea'].includes(tag) && !document.querySelector('dialog[open]')) {
+    e.preventDefault(); setRunning(!ui.running);
+  }
+});
+const toggles = { tLabels: 'labels', tPredict: 'predict', tWatts: 'watts', tReduce: 'reduce' };
+for (const id in toggles) {
+  const el = $(id), key = toggles[id];
+  el.checked = ui[key];
+  el.addEventListener('change', () => {
+    ui[key] = el.checked; saveOpts();
+    if (key === 'reduce') for (const L of lanes) L.s.travelScale = ui.reduce ? 1.5 : 1;
+  });
+}
+
+/* ---- predict first ---- */
+const pdlg = $('predictDlg');
+const WORD = { up: 'go up', down: 'go down', same: 'stay the same' };
+function describe(ch) {
+  const L = lanes[ui.sel], s = L.s, pre = lanes.length > 1 ? 'in Race ' + LETTER[ui.sel] + ', ' : '';
+  const sn = ch.side === 'a' ? 'left' : 'right';
+  if (ch.kind === 'temp') return pre + 'the ' + sn + ' object goes from ' + fmtT(s[ch.side].T) + ' to ' + fmtT(ch.value);
+  if (ch.kind === 'obj') return pre + 'the ' + sn + ' object is changed from the ' + OBJECTS[L.cfg[ch.side + 'Obj']].name.toLowerCase() +
+    ' to the ' + OBJECTS[ch.value].name.toLowerCase();
+  return pre + 'the material between is changed from ' + MATERIALS[s.mat].name.toLowerCase() + ' to ' + MATERIALS[ch.value].name.toLowerCase();
+}
+function askPredict(ch) {
+  pending = { ch, wasRunning: ui.running };
+  setRunning(false);
+  $('predictQ').textContent = 'What will happen to the counter if ' + describe(ch) + '?';
+  hideFeedback();
+  pdlg.showModal();
+}
+for (const b of pdlg.querySelectorAll('[data-p]')) b.addEventListener('click', () => answer(b.dataset.p));
+$('predictCancel').addEventListener('click', () => { pdlg.close(); });
+pdlg.addEventListener('close', () => { if (pending) { setRunning(pending.wasRunning); pending = null; } });
+function answer(p) {
+  const L = lanes[ui.sel], ch = pending.ch;
+  const before = theoreticalRate(L.s);
+  pending = null; pdlg.close();
+  applyChange(ch);
+  const after = theoreticalRate(L.s);
+  feedbackDue = { p, before, after, ch, lane: L, at: L.s.t + 2 };
+  setRunning(true);
+  showFeedback('You predicted: the counter will ' + WORD[p] + '. Watch the counter…', false);
+}
+function why(ch, went, before, after) {
+  if (went === 'same' && before < 0.5 && after < 0.5)
+    return 'There is no temperature difference, so no energy is transferred – whatever the object or material.';
+  if (ch.kind === 'obj') return went === 'same'
+    ? 'The temperature difference did not change, so the rate did not change straight away. But more stuff needs more energy to change its temperature, so a bigger object cools (or warms) more slowly.'
+    : 'Changing the object changed the temperature difference.';
+  if (ch.kind === 'mat') return went === 'up' ? 'This material lets energy through more easily.'
+    : went === 'down' ? 'This material is a better insulator, so energy is transferred more slowly – but it does not stop.' : 'Both materials let energy through at the same rate.';
+  return went === 'up' ? 'The temperature difference got bigger, so energy is transferred faster.'
+    : went === 'down' ? 'The temperature difference got smaller, so energy is transferred more slowly.'
+    : 'The temperature difference stayed the same, so the rate stayed the same.';
+}
+function checkFeedback() {
+  if (!feedbackDue || feedbackDue.lane.s.t < feedbackDue.at) return;
+  const f = feedbackDue; feedbackDue = null;
+  const went = f.after - f.before > 0.5 ? 'up' : f.before - f.after > 0.5 ? 'down' : 'same';
+  const right = went === f.p;
+  showFeedback((right ? '✓ ' : '✗ ') + 'You predicted: it would ' + WORD[f.p] + '. It went: ' +
+    (went === 'same' ? 'it stayed the same' : went) + ' – from about ' + Math.round(f.before) + ' to about ' +
+    Math.round(f.after) + ' balls per second. ' + why(f.ch, went, f.before, f.after), true);
+}
+function showFeedback(t, autoHide) {
+  $('feedbackText').textContent = t; $('feedback').hidden = false;
+  clearTimeout(feedbackTimer);
+  if (autoHide) feedbackTimer = setTimeout(hideFeedback, 15000);
+}
+function hideFeedback() { $('feedback').hidden = true; clearTimeout(feedbackTimer); }
+$('feedbackClose').addEventListener('click', hideFeedback);
+
+/* ---- limits box ---- */
+$('limitsBtn').addEventListener('click', () => $('limitsDlg').showModal());
+$('limitsClose').addEventListener('click', () => $('limitsDlg').close());
+
+/* ---- CSV ---- */
+$('csv').addEventListener('click', () => {
+  const text = toCSV(lanes.map((L, i) => ({ name: lanes.length > 1 ? 'Race ' + LETTER[i] + ' (' + MATERIALS[L.cfg.mat].name + ')' : '', log: L.log })));
+  const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'heat-hill-data.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+document.addEventListener('visibilitychange', () => { lastTs = null; });
+
+/* ---- start: Cooling mode, default scenario, paused ---- */
+pressed('.mode', x => x.dataset.mode === ui.mode);
+buildLanes();
+setRunning(false);
+fitAll();
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>

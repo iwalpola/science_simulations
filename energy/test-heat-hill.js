@@ -32,13 +32,18 @@ chk(/lang="en-GB"/.test(html), 'the page is not marked as British English');
 const a = html.indexOf('/* MODEL:BEGIN'), b = html.indexOf('/* MODEL:END */');
 chk(a >= 0 && b > a, 'no MODEL:BEGIN / MODEL:END block');
 const model = html.slice(a, b);
+const d0 = html.indexOf('/* DRAW:BEGIN'), d1 = html.indexOf('/* DRAW:END */');
+chk(d0 > b && d1 > d0, 'no DRAW:BEGIN / DRAW:END block after the model');
+const draw = html.slice(d0, d1);
+chk(!/document\.|window\.|localStorage|getContext/.test(draw), 'the DRAW block reaches for the DOM');
 chk(!/document\.|ctx\.|getContext|window\.|localStorage/.test(model), 'the MODEL block reaches for the DOM');
 chk(!/Math\.random/.test(model), 'the MODEL block uses Math.random: runs must repeat exactly');
 const box = { Math };
 vm.createContext(box);
 vm.runInContext(model + ';this.M={STEP,EQUILIBRIUM_GAP,J_PER_BALL,MATERIALS,OBJECTS,DEFAULTS,rate,weightedMean,' +
-  'travelTime,makeState,step,run,setTemp,setObject,setMaterial,energyBalls,theoreticalRate};', box, { filename: F + ' MODEL' });
-const M = box.M;
+  'travelTime,makeState,step,run,setTemp,setObject,setMaterial,energyBalls,theoreticalRate,holdSteady,sample,toCSV};' +
+  draw + ';this.D={laneGeom,ballPos,status,drawScene,drawTempGraph,drawRateGraph,drawScatter,COL};', box, { filename: F + ' MODEL' });
+const M = box.M, D = box.D;
 
 section('MODEL  the numbers in the plan');
 chk(M.MATERIALS.metal.k === 0.30 && M.MATERIALS.glass.k === 0.12 &&
@@ -209,6 +214,114 @@ section('MODEL  the same inputs give the same run');
 {
   const one = M.run(M.makeState({ aObj: 'cup', bObj: 'bowl' }), 30), two = M.run(M.makeState({ aObj: 'cup', bObj: 'bowl' }), 30);
   chk(one.a.T === two.a.T && one.b.T === two.b.T && one.sent === two.sent && one.counter === two.counter, 'two identical runs differ');
+}
+
+/* ------------------------------------------------------------------ DRAW */
+section('DRAW  every frame under a stub canvas');
+function stubCtx() {
+  const bad = [];
+  const calls = { arc: [], fillText: [] };
+  const target = {
+    measureText: t => ({ width: String(t).length * 7 }),
+    __bad: bad, __calls: calls
+  };
+  return new Proxy(target, {
+    get(o, k) {
+      if (k in o) return o[k];
+      return (...args) => {
+        for (const x of args) if (typeof x === 'number' && !isFinite(x)) bad.push(k + '(' + args.join(',') + ')');
+        if (calls[k]) calls[k].push(args);
+      };
+    },
+    set(o, k, v) { o[k] = v; return true; }
+  });
+}
+{
+  const runs = [
+    ['cooling default', () => M.makeState(), 1],
+    ['steady', () => M.holdSteady(M.makeState({ aT: 90, bT: 10 })), 1],
+    ['right hot', () => M.makeState({ aObj: 'bowl', bObj: 'cup', aT: 5, bT: 95, mat: 'glass' }), 1],
+    ['race', () => [M.makeState(), M.makeState({ mat: 'foam' })], 2]
+  ];
+  for (const [name, mk, n] of runs) {
+    const states = [].concat(mk());
+    let throwsAt = null, bad = 0, wrongWay = 0, offSlope = 0, frames = 0, drewText = true;
+    for (let t = 0; t <= 70 && throwsAt == null; t += 0.1) {
+      for (const s of states) M.run(s, t - s.t);
+      for (const [W, H, fs] of [[1248, 900, 24], [888, 620, 16]]) {
+        const ctx = stubCtx();
+        try {
+          const out = D.drawScene(ctx, W, H, states, { fs, now: states[0].t, labels: t < 35, reduce: t > 50,
+            maxBalls: 300, titles: n > 1 ? ['Race A', 'Race B'] : null, sel: 0, hint: '' });
+          frames++;
+          bad += ctx.__bad.length;
+          if (!ctx.__calls.fillText.length) drewText = false;
+          states.forEach((s, i) => {
+            const g = out[i].g;
+            for (const f of s.flight) {
+              const p = D.ballPos(g, f, states[0].t);
+              const lo = Math.min(g.PA.x, g.PB.x) - g.r - 1, hi = Math.max(g.PA.x, g.PB.x) + g.r + 1;   // a ball sits ON the slope
+              if (!(p.x >= lo && p.x <= hi)) offSlope++;
+              /* drawn moving away from where it came from, towards the colder one */
+              const src = f.from === 'a' ? g.PA : g.PB;
+              const dst = f.from === 'a' ? g.PB : g.PA;
+              if (Math.abs(dst.x - src.x) > 1 && (p.x - src.x) * (dst.x - src.x) < -1e-6) wrongWay++;
+            }
+          });
+        } catch (e) { throwsAt = t.toFixed(1) + ' s: ' + e.message; }
+      }
+    }
+    chk(throwsAt == null, name + ': a frame threw at ' + throwsAt);
+    chk(bad === 0, name + ': ' + bad + ' drawing calls got a non-finite number');
+    chk(offSlope === 0, name + ': ' + offSlope + ' balls drawn off the slope');
+    chk(wrongWay === 0, name + ': ' + wrongWay + ' balls drawn going the wrong way');
+    chk(drewText, name + ': a frame drew no words');
+    chk(frames > 1000, name + ': only ' + frames + ' frames drawn');
+  }
+  /* colours follow temperature, not position */
+  const s = M.makeState({ aT: 10, bT: 90, aObj: 'cup', bObj: 'cup' });
+  chk(D.status(s, 'a') === 'cold' && D.status(s, 'b') === 'hot', 'the right object at 90 °C is not drawn as the hot one');
+  /* graphs with and without data */
+  const s2 = M.makeState(), log = [M.sample(s2)];
+  for (let i = 0; i < 600; i++) { M.run(s2, 0.25); log.push(M.sample(s2)); }
+  for (const L of [[], log.slice(0, 1), log]) {
+    const ctx = stubCtx();
+    let threw = null;
+    try { D.drawTempGraph(ctx, 600, 260, 16, L); D.drawRateGraph(ctx, 600, 260, 16, L); D.drawScatter(ctx, 600, 260, 16, L); }
+    catch (e) { threw = e.message; }
+    chk(!threw, 'a graph threw with ' + L.length + ' samples: ' + threw);
+    chk(ctx.__bad.length === 0, 'a graph got a non-finite number with ' + L.length + ' samples');
+  }
+  /* the window keeps the last 120 s */
+  const ctx = stubCtx();
+  D.drawRateGraph(ctx, 600, 260, 16, log);
+  chk(log[log.length - 1].t > 120, 'the log should run past 120 s for this check');
+}
+
+section('MODEL  the CSV download');
+{
+  const s = M.makeState(), log = [M.sample(s)];
+  for (let i = 0; i < 40; i++) { M.run(s, 0.25); log.push(M.sample(s)); }
+  const csv = M.toCSV([{ name: '', log }]);
+  const lines = csv.split('\r\n');
+  chk(lines[lines.length - 1] === '', 'the CSV should end with a line break');
+  chk(lines[0] === 'Time (s),Hotter object temperature (°C),Colder object temperature (°C),Temperature difference (°C),Rate (balls per second)',
+    'CSV header is wrong: ' + lines[0]);
+  const rows = lines.slice(1, -1).map(l => l.split(','));
+  chk(rows.length === 11, 'expected one row per second for 10 s (11 rows), got ' + rows.length);
+  chk(rows.every(r => r.length === 5 && r.every(x => x !== '' && isFinite(+x))), 'a CSV row is not five numbers');
+  chk(rows.every(r => Math.abs(+r[3] - (+r[1] - +r[2])) < 0.11), 'CSV difference is not hot minus cold');
+  const two = M.toCSV([{ name: 'Race A (Metal)', log }, { name: 'Race B (Foam)', log }]).split('\r\n');
+  chk(two[0].startsWith('Set-up,') && two.length === 2 * 11 + 2, 'race CSV should label each set-up');
+}
+
+/* ------------------------------------------------------------- CATALOGUE */
+section('CATALOGUE  listed where it should be');
+{
+  const root = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  chk(root.includes('"u": "energy/heat-hill.html"'), 'heat-hill.html is not in the root SIMS list');
+  const idx = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  chk(idx.includes('href="heat-hill.html"'), 'heat-hill.html is not linked from energy/index.html');
 }
 
 console.log('\n' + checks + ' checks, ' + fails + ' failed');

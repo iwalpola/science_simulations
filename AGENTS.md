@@ -11,7 +11,8 @@ index.html                  the catalogue everything is listed in
 reactionbuilder/            drag-and-drop reaction builder (+ test.js)
 3dreactionscenes/           15 three.js scenes, one per GCSE reaction type
 particles/                  particle-theory scenes (Brownian motion, melting)
-energy/                     energy stores and transfers, specific heat capacity (+ test-energy-scenes.js)
+energy/                     energy stores and transfers, specific heat capacity (+ test-energy-scenes.js);
+                            heat-hill.html, KS3 rate of energy transfer vs temperature difference (+ test-heat-hill.js)
 electricity/                conduction and resistance (+ test-wire.js)
 human_anatomy/reflex-arc/   2D reflex arc story over a baked 3D model (+ bake-backdrop.js, test-reflex-arc.js)
 human_anatomy/heart/        heart, valves and double circulation, 3D over the Z-Anatomy heart (+ test-heart.js);
@@ -64,6 +65,7 @@ cd 3dreactionscenes && node test-scenes.js      # ~14,500 checks
 cd particles        && node test-particles.js   # ~3,200 checks
 cd particles        && node test-render.js      # runs the scenes headlessly
 cd energy           && node test-energy-scenes.js  # ~530 checks, incl. headless render
+cd energy           && node test-heat-hill.js   # Heat Hill: rate ∝ ΔT, conservation, weighted mean, never uphill, every frame drawn, CSV, catalogue
 cd reactionbuilder  && node test.js             # needs: npm install jsdom
 cd mechanics        && node test-projectiles.js # SUVAT identities for random segments, the worked examples' answers, drag, every frame, catalogue
 cd electricity      && node test-wire.js        # model + render path
@@ -179,6 +181,26 @@ knows about `innerWidth`, and it *measures* the bar and the legend with
 stage still fits.
 
 ---
+
+## Heat Hill: balls of energy down a temperature slope
+
+`energy/heat-hill.html` is a KS3 page built to a teacher's spec (choices made where the
+spec left room are in `heat-hill-decisions.md`). Plain 2D canvas, with a side panel
+(counter, two graphs, CSV) and a control bar — unlike the other energy pages it is
+an interactive tool, not a scripted story, so it does have controls beside the canvas.
+
+- **It is stepped, not a function of t.** Sliders change it while it runs. Fixed
+  1/60 s step, no randomness, so a run repeats exactly. `R = k|ΔT|` feeds an
+  accumulator; a ball leaves the HOTTER object (T drops by 1/C) and lands later
+  (T rises by 1/C). Fixed objects have `C = Infinity`.
+- **`MODEL` and `DRAW` regions** have no DOM; `test-heat-hill.js` runs both. It
+  asserts properties (doubling, conservation ball for ball, the weighted mean,
+  no ball released from or drawn going towards the hotter side), not formulas.
+- **The counter counts arrivals** over the last second, as a whole number. After a
+  sudden bigger gap it reads 1–2 high for a moment (balls roll faster on a steeper
+  slope); the test allows for that.
+- **Colours and HOT/COLD follow temperature, never position**; the hot column is
+  also striped.
 
 ## Projectiles: a matrix per stretch of flight, hidden until clicked
 
