@@ -42,7 +42,7 @@ const box = { Math };
 vm.createContext(box);
 vm.runInContext(model + ';this.M={STEP,EQUILIBRIUM_GAP,J_PER_BALL,MATERIALS,OBJECTS,DEFAULTS,rate,weightedMean,' +
   'travelTime,makeState,step,run,setTemp,setObject,setMaterial,energyBalls,theoreticalRate,holdSteady,sample,toCSV};' +
-  draw + ';this.D={laneGeom,ballPos,status,drawScene,drawTempGraph,drawRateGraph,drawScatter,COL};', box, { filename: F + ' MODEL' });
+  draw + ';this.D={laneGeom,ballPos,status,drawScene,drawTempGraph,drawRateGraph,drawScatter,COL,PACKET};', box, { filename: F + ' MODEL' });
 const M = box.M, D = box.D;
 
 section('MODEL  the numbers in the plan');
@@ -223,6 +223,7 @@ function stubCtx() {
   const calls = { arc: [], fillText: [] };
   const target = {
     measureText: t => ({ width: String(t).length * 7 }),
+    createLinearGradient: (...a) => { for (const x of a) if (!isFinite(x)) bad.push('createLinearGradient'); return { addColorStop() {} }; },
     __bad: bad, __calls: calls
   };
   return new Proxy(target, {
@@ -278,6 +279,9 @@ function stubCtx() {
     chk(drewText, name + ': a frame drew no words');
     chk(frames > 1000, name + ': only ' + frames + ' frames drawn');
   }
+  /* the packet is the energy block pupils met in the other energy pages */
+  chk(D.PACKET.c === '#e5531a' && D.PACKET.letter === 'T' && D.PACKET.f === '#ffffff', 'the energy packet is not the thermal T block (#e5531a, white T)');
+  chk(!/drawBall|Math\.random/.test(draw), 'the DRAW block still draws balls, or uses Math.random');
   /* colours follow temperature, not position */
   const s = M.makeState({ aT: 10, bT: 90, aObj: 'cup', bObj: 'cup' });
   chk(D.status(s, 'a') === 'cold' && D.status(s, 'b') === 'hot', 'the right object at 90 °C is not drawn as the hot one');
@@ -305,7 +309,7 @@ section('MODEL  the CSV download');
   const csv = M.toCSV([{ name: '', log }]);
   const lines = csv.split('\r\n');
   chk(lines[lines.length - 1] === '', 'the CSV should end with a line break');
-  chk(lines[0] === 'Time (s),Hotter object temperature (°C),Colder object temperature (°C),Temperature difference (°C),Rate (balls per second)',
+  chk(lines[0] === 'Time (s),Hotter object temperature (°C),Colder object temperature (°C),Temperature difference (°C),Rate (packets per second)',
     'CSV header is wrong: ' + lines[0]);
   const rows = lines.slice(1, -1).map(l => l.split(','));
   chk(rows.length === 11, 'expected one row per second for 10 s (11 rows), got ' + rows.length);

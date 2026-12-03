@@ -182,7 +182,7 @@ stage still fits.
 
 ---
 
-## Heat Hill: balls of energy down a temperature slope
+## Heat Hill: packets of energy down a temperature slope
 
 `energy/heat-hill.html` is a KS3 page built to a teacher's spec (choices made where the
 spec left room are in `heat-hill-decisions.md`). Plain 2D canvas, with a side panel
@@ -191,16 +191,19 @@ an interactive tool, not a scripted story, so it does have controls beside the c
 
 - **It is stepped, not a function of t.** Sliders change it while it runs. Fixed
   1/60 s step, no randomness, so a run repeats exactly. `R = k|ΔT|` feeds an
-  accumulator; a ball leaves the HOTTER object (T drops by 1/C) and lands later
+  accumulator; a packet leaves the HOTTER object (T drops by 1/C) and lands later
   (T rises by 1/C). Fixed objects have `C = Infinity`.
 - **`MODEL` and `DRAW` regions** have no DOM; `test-heat-hill.js` runs both. It
   asserts properties (doubling, conservation ball for ball, the weighted mean,
   no ball released from or drawn going towards the hotter side), not formulas.
 - **The counter counts arrivals** over the last second, as a whole number. After a
-  sudden bigger gap it reads 1–2 high for a moment (balls roll faster on a steeper
+  sudden bigger gap it reads 1–2 high for a moment (packets slide faster on a steeper
   slope); the test allows for that.
 - **Colours and HOT/COLD follow temperature, never position**; the hot column is
   also striped.
+- **The packets are the energy block** (`PACKET`: `#e5531a`, white `T`, rim at
+  `shade(c, 0.5)`, gloss), the same as the other energy pages; the test checks it.
+  The model's names (`J_PER_BALL`, `ballPos`) predate that and were kept.
 
 ## Projectiles: a matrix per stretch of flight, hidden until clicked
 

@@ -101,17 +101,17 @@ button.link{background:none;border:none;text-decoration:underline;color:var(--mu
       <section id="counters" aria-label="Energy counter">
         <div class="lane-counter" id="counter0">
           <div class="ctitle" id="ctitle0">Energy arriving:</div>
-          <div class="bigrow"><span class="num" id="num0" aria-label="balls per second">0</span><span class="trend" id="trend0" aria-label="steady">→</span></div>
-          <div class="unit">balls per second</div>
+          <div class="bigrow"><span class="num" id="num0" aria-label="energy packets per second">0</span><span class="trend" id="trend0" aria-label="steady">→</span></div>
+          <div class="unit">packets per second</div>
           <div class="watts" id="watts0" hidden></div>
-          <div class="total">Total energy transferred: <b id="total0">0</b> balls</div>
+          <div class="total">Total energy transferred: <b id="total0">0</b> packets</div>
         </div>
         <div class="lane-counter" id="counter1" hidden>
           <div class="ctitle" id="ctitle1">Race B</div>
-          <div class="bigrow"><span class="num" id="num1" aria-label="balls per second">0</span><span class="trend" id="trend1" aria-label="steady">→</span></div>
-          <div class="unit">balls per second</div>
+          <div class="bigrow"><span class="num" id="num1" aria-label="energy packets per second">0</span><span class="trend" id="trend1" aria-label="steady">→</span></div>
+          <div class="unit">packets per second</div>
           <div class="watts" id="watts1" hidden></div>
-          <div class="total">Total: <b id="total1">0</b> balls</div>
+          <div class="total">Total: <b id="total1">0</b> packets</div>
         </div>
       </section>
       <div class="graph"><canvas id="gTemp" role="img" aria-label="Graph of temperature against time"></canvas></div>
@@ -156,7 +156,7 @@ button.link{background:none;border:none;text-decoration:underline;color:var(--mu
       <label class="switch"><input type="checkbox" id="tLabels" aria-label="Show labels"> Show labels</label>
       <label class="switch"><input type="checkbox" id="tPredict" aria-label="Predict first"> Predict first</label>
       <p class="opthint">Each change waits for a prediction.</p>
-      <label class="switch"><input type="checkbox" id="tWatts" aria-label="Show watts"> Show watts (1 ball = 10 J)</label>
+      <label class="switch"><input type="checkbox" id="tWatts" aria-label="Show watts"> Show watts (1 packet = 10 J)</label>
       <label class="switch"><input type="checkbox" id="tReduce" aria-label="Reduce motion"> Reduce motion</label>
     </div>
 
@@ -207,9 +207,9 @@ button.link{background:none;border:none;text-decoration:underline;color:var(--mu
 <dialog id="limitsDlg" aria-labelledby="limitsTitle">
   <h2 id="limitsTitle">Limits of this model</h2>
   <ul>
-    <li><b>Energy is not really made of balls.</b> In real life energy is transferred by particles bumping into each other (conduction), by liquids and gases moving (convection) and by radiation.</li>
-    <li><b>Real balls would speed up on a steeper slope.</b> Here a steeper slope mainly means <i>more</i> balls each second, not just faster ones. The counter is what matters.</li>
-    <li><b>The numbers are made small</b> so that a run takes under a minute. One ball stands for 10 J. A real cup of tea would need about 100 balls to cool by 1 °C, not 3.</li>
+    <li><b>Energy is not really made of packets.</b> In real life energy is transferred by particles bumping into each other (conduction), by liquids and gases moving (convection) and by radiation.</li>
+    <li><b>Real blocks would speed up on a steeper slope.</b> Here a steeper slope mainly means <i>more</i> packets each second, not just faster ones. The counter is what matters.</li>
+    <li><b>The numbers are made small</b> so that a run takes under a minute. One packet stands for 10 J. A real cup of tea would need about 100 packets to cool by 1 °C, not 3.</li>
     <li><b>The room and the oven are treated as so big</b> that their temperature never changes. Really the room warms up a tiny bit.</li>
     <li><b>Things very close in temperature</b> are counted as the same temperature (less than half a degree apart).</li>
   </ul>
@@ -224,19 +224,19 @@ button.link{background:none;border:none;text-decoration:underline;color:var(--mu
    this block on its own under node.
 
    Two objects, a (left) and b (right). Energy comes in whole BALLS.
-   Newton's law of cooling, one ball at a time:
+   Newton's law of cooling, one packet at a time:
 
-       R = k |Ta - Tb|        balls per second, k set by the material
+       R = k |Ta - Tb|        packets per second, k set by the material
 
    Each fixed step adds R * STEP to an accumulator; every time it passes
-   1, one ball leaves the HOTTER object (its temperature drops by 1/C at
+   1, one packet leaves the HOTTER object (its temperature drops by 1/C at
    once) and is in flight until it lands in the colder one (whose
-   temperature rises by 1/C then). C is the heat capacity in balls per °C;
+   temperature rises by 1/C then). C is the heat capacity in packets per °C;
    a fixed object (room, oven) has C = Infinity, so 1/C = 0 and its level
    never moves.
 
    The flight time is for looks and for the counter's honesty (it counts
-   balls crossing the finish line); it never changes how many balls go.
+   packets crossing the finish line); it never changes how many packets go.
 
    Unlike the scripted stories in this folder this is not a pure function
    of t: the pupil changes temperatures, objects and materials while it
@@ -244,7 +244,7 @@ button.link{background:none;border:none;text-decoration:underline;color:var(--mu
    randomness, so the same inputs always give the same run.
    =================================================================== */
 const STEP = 1 / 60;               // s of simulated time per physics step
-const EQUILIBRIUM_GAP = 0.5;       // °C: below this no more balls are sent
+const EQUILIBRIUM_GAP = 0.5;       // °C: below this no more packets are sent
 const J_PER_BALL = 10;             // for the optional watts line
 const COUNT_WINDOW = 1;            // s: the counter counts arrivals over this
 const COUNT_EVERY = 0.25;          // s: the counter updates 4 times a second
@@ -266,7 +266,7 @@ const OBJECTS = {
 };
 const DEFAULTS = { aT: 80, bT: 20, aObj: 'cup', bObj: 'room', mat: 'metal' };
 
-/* Rate of transfer, balls per second. Depends only on the GAP. */
+/* Rate of transfer, packets per second. Depends only on the GAP. */
 function rate(k, Ta, Tb) { return k * Math.abs(Ta - Tb); }
 
 /* Where two objects end up: the heat-capacity-weighted mean.
@@ -292,13 +292,13 @@ function makeState(o) {
     b: { T: o.bT != null ? o.bT : DEFAULTS.bT, C: OBJECTS[bObj].C, obj: bObj },
     mat: o.mat || DEFAULTS.mat,
     k: MATERIALS[o.mat || DEFAULTS.mat].k,
-    travelScale: 1,         // >1 slows the balls (reduce motion); never changes the rate
-    acc: 0,                 // fractional ball waiting to be released
-    flight: [],             // balls between objects: {id, from, to, t0, t1, Tfrom, Tto}
+    travelScale: 1,         // >1 slows the packets (reduce motion); never changes the rate
+    acc: 0,                 // fractional packet waiting to be released
+    flight: [],             // packets between objects: {id, from, to, t0, t1, Tfrom, Tto}
     nextId: 0,
-    sent: 0, landed: 0,     // balls released, balls arrived (total)
+    sent: 0, landed: 0,     // packets released, packets arrived (total)
     arrivals: [],           // times of recent arrivals, for the counter
-    counter: 0,             // whole balls per second, the big readout
+    counter: 0,             // whole packets per second, the big readout
     trend: '→',
     hist: [],               // [t, counter] samples, for the trend arrow
     nextCount: COUNT_EVERY,
@@ -324,7 +324,7 @@ function step(s) {
   s.n++;
   s.t = s.n * STEP;
 
-  /* 1. balls that reach the finish line land in their object */
+  /* 1. packets that reach the finish line land in their object */
   if (s.flight.length) {
     const still = [];
     for (const f of s.flight) {
@@ -399,7 +399,7 @@ function cancelUphill(s) {
 function setTemp(s, side, T) {
   s[side].T = T;
   cancelUphill(s);
-  s[side].T = T;          // the slider wins over any ball handed back to it
+  s[side].T = T;          // the slider wins over any packet handed back to it
   s.equilibrium = gapOf(s) < EQUILIBRIUM_GAP && !s.flight.length;
   return s;
 }
@@ -410,7 +410,7 @@ function setObject(s, side, obj) {
 }
 function setMaterial(s, mat) { s.mat = mat; s.k = MATERIALS[mat].k; return s; }
 
-/* Energy held by the finite objects plus what is in flight, in balls,
+/* Energy held by the finite objects plus what is in flight, in packets,
    relative to 0 °C. Constant for a closed pair of finite objects. */
 function energyBalls(s) {
   let E = s.flight.length;
@@ -431,7 +431,7 @@ function sample(s) {
 function toCSV(logs) {
   const many = logs.length > 1;
   const head = (many ? ['Set-up'] : []).concat(['Time (s)', 'Hotter object temperature (°C)',
-    'Colder object temperature (°C)', 'Temperature difference (°C)', 'Rate (balls per second)']);
+    'Colder object temperature (°C)', 'Temperature difference (°C)', 'Rate (packets per second)']);
   const rows = [head.join(',')];
   for (const L of logs) for (const e of L.log) {
     if (Math.abs(e.t - Math.round(e.t)) > 1e-6) continue;
@@ -454,7 +454,7 @@ const COL = {
   hot: '#E69F00', hotLine: '#c77800', hotDark: '#8a5300',
   cold: '#0072B2', coldDark: '#003f63',
   same: '#8b7cc4', sameDark: '#4b3f80',
-  ball: '#e5531a', ballRim: '#7a2a0b',
+  packet: '#e5531a', ballRim: '#7a2a0b',
   slope: '#6b543a', hill: 'rgba(150,115,70,0.13)', gate: '#3b4148', accent: '#c4472c'
 };
 function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
@@ -482,15 +482,17 @@ function laneGeom(s, R, fs) {
     PA: { x: A.x1, y: yOf(s.a.T) }, PB: { x: B.x0, y: yOf(s.b.T) }, r: clamp(fs * 0.45, 5, 12) };
 }
 
-/* Where a ball in flight is drawn: along the slope from its own object's
-   top to the other's, speeding up as it goes, sitting on the slope. */
+/* Where a packet in flight is drawn: along the slope from its own object's
+   top to the other's, speeding up as it goes, sitting flat on the slope
+   (ang is the slope's angle, kept between -90 and 90 degrees so the T is
+   never upside down). */
 function ballPos(g, f, now) {
   const P0 = f.from === 'a' ? g.PA : g.PB, P1 = f.from === 'a' ? g.PB : g.PA;
   const u = clamp((now - f.t0) / Math.max(1e-6, f.t1 - f.t0), 0, 1), p = 0.35 * u + 0.65 * u * u;
   const dx = P1.x - P0.x, dy = P1.y - P0.y, len = Math.hypot(dx, dy) || 1;
   let nx = dy / len, ny = -dx / len;
   if (ny > 0) { nx = -nx; ny = -ny; }
-  return { x: P0.x + dx * p + nx * g.r, y: P0.y + dy * p + ny * g.r, ang: (p * len / g.r) * (dx >= 0 ? 1 : -1), p };
+  return { x: P0.x + dx * p + nx * g.r, y: P0.y + dy * p + ny * g.r, ang: dx >= 0 ? Math.atan2(dy, dx) : Math.atan2(-dy, -dx), p };
 }
 
 function rrect(ctx, x, y, w, h, r) {
@@ -503,16 +505,27 @@ function rrect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawBall(ctx, x, y, r, ang, plain) {
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = COL.ball; ctx.fill();
-  ctx.lineWidth = Math.max(1.2, r * 0.18); ctx.strokeStyle = COL.ballRim; ctx.stroke();
-  ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.35, r * 0.3, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill();
-  if (!plain) {           // a spot that turns, so the ball is seen to roll
-    ctx.beginPath(); ctx.arc(x + Math.cos(ang) * r * 0.55, y + Math.sin(ang) * r * 0.55, r * 0.17, 0, Math.PI * 2);
-    ctx.fillStyle = COL.ballRim; ctx.fill();
-  }
+/* An energy packet: the block from the energy resources story (and the
+   physical change page) - a rounded square, a rim at shade(colour, 0.5), a
+   gloss down the top half and the store's letter, T for thermal. */
+const PACKET = { c: '#e5531a', f: '#ffffff', letter: 'T' };
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  return 'rgb(' + Math.round((n >> 16) * k) + ',' + Math.round((n >> 8 & 255) * k) + ',' + Math.round((n & 255) * k) + ')';
+}
+function drawPacket(ctx, x, y, size, rot) {
+  ctx.save();
+  ctx.translate(x, y); if (rot) ctx.rotate(rot);
+  rrect(ctx, -size / 2, -size / 2, size, size, size * 0.19); ctx.fillStyle = shade(PACKET.c, 0.5); ctx.fill();
+  const i = size * 0.86;
+  rrect(ctx, -i / 2, -i / 2, i, i, i * 0.15); ctx.fillStyle = PACKET.c; ctx.fill();
+  const g = ctx.createLinearGradient(0, -i / 2, 0, i * 0.05);
+  g.addColorStop(0, 'rgba(255,255,255,.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  rrect(ctx, -i / 2, -i / 2, i, i * 0.5, i * 0.15); ctx.fillStyle = g; ctx.fill();
+  ctx.font = `800 ${(size * 0.58).toFixed(1)}px ${FONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = PACKET.f;
+  ctx.fillText(PACKET.letter, 0, size * 0.045);
+  ctx.restore();
 }
 
 function pill(ctx, x, y, text, st, fs, align) {
@@ -598,7 +611,7 @@ function drawLane(ctx, s, R, o) {
   ctx.beginPath(); ctx.moveTo(M.x - GW / 2, M.y + r * 0.3); ctx.lineTo(M.x - GW / 2, M.y - GH); ctx.stroke();
   ctx.globalAlpha = 1;
 
-  /* finish line, where balls enter the colder object */
+  /* finish line, where packets enter the colder object */
   if (!flat) {
     const fx = Pc.x, fh = r * 3;
     for (let i = 0; i < 6; i++) {
@@ -612,27 +625,27 @@ function drawLane(ctx, s, R, o) {
     }
   }
 
-  /* arrivals: a ripple where each ball lands */
+  /* arrivals: a ripple where each packet lands */
   if (!o.reduce) for (const ta of s.arrivals) {
     const k = (o.now - ta) / 0.4;
     if (k < 0 || k > 1) continue;
-    ctx.globalAlpha = 1 - k; ctx.strokeStyle = COL.ball; ctx.lineWidth = 2.5;
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = COL.packet; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(Pc.x + (cs === 'b' ? 1 : -1) * r, Pc.y, r * (0.8 + 1.8 * k), Math.PI, 2 * Math.PI); ctx.stroke();
     ctx.globalAlpha = 1;
   }
 
-  /* the balls of energy. Above maxBalls, one drawn ball stands for several
+  /* the packets of energy. Above maxBalls, one drawn packet stands for several
      (only every group-th is drawn); the counter always counts every one. */
   const group = Math.max(1, Math.ceil(s.flight.length / o.maxBalls));
   let drawn = 0;
   for (const f of s.flight) {
     if (f.id % group) continue;
     const p = ballPos(g, f, o.now);
-    drawBall(ctx, p.x, p.y, r, p.ang, o.reduce);
+    drawPacket(ctx, p.x, p.y, 2 * r, p.ang);
     drawn++;
   }
 
-  /* the gate's door, in front of the balls that pass under it */
+  /* the gate's door, in front of the packets that pass under it */
   ctx.save();
   ctx.beginPath(); ctx.rect(M.x - GW / 2, M.y - GH, GW, GH - open); ctx.clip();
   ctx.fillStyle = '#d8d2c6'; ctx.fillRect(M.x - GW / 2, M.y - GH, GW, GH - open);
@@ -690,7 +703,7 @@ function drawLane(ctx, s, R, o) {
   if (group > 1) {
     ctx.font = `${Math.round(fs * 0.62)}px ${FONT}`; ctx.fillStyle = COL.muted;
     ctx.textAlign = 'right'; ctx.textBaseline = 'top';
-    ctx.fillText('each ball drawn stands for ' + group + ' balls of energy', R.x + R.w - fs * 0.6, R.y + fs * 0.35);
+    ctx.fillText('each packet drawn stands for ' + group + ' packets of energy', R.x + R.w - fs * 0.6, R.y + fs * 0.35);
   }
   if (s.equilibrium) {
     textBox(ctx, [{ t: 'Same temperature – no more energy transfer', size: 0.85, weight: 800 },
@@ -708,7 +721,7 @@ function drawLane(ctx, s, R, o) {
 /* The key: every part of the picture and the physics it stands for. */
 function drawKey(ctx, W, fs) {
   const items = [
-    { ball: true, t: '= energy (one packet)' },
+    { packet: true, t: '= one packet of energy (thermal store)' },
     { t: 'Height of a column = its temperature' },
     { t: 'Width = how much stuff' },
     { t: 'Slope = temperature difference' },
@@ -720,9 +733,9 @@ function drawKey(ctx, W, fs) {
   let x = fs * 0.6, y = fs * 0.35 + lineH / 2;
   ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   for (const it of items) {
-    const w = ctx.measureText(it.t).width + (it.ball ? r * 2 + fs * 0.3 : 0);
+    const w = ctx.measureText(it.t).width + (it.packet ? r * 2 + fs * 0.3 : 0);
     if (x + w > W - fs * 0.6 && x > fs * 0.6) { x = fs * 0.6; y += lineH; }
-    if (it.ball) { drawBall(ctx, x + r, y, r, 0, true); x += r * 2 + fs * 0.3; }
+    if (it.packet) { drawPacket(ctx, x + r, y, r * 2.2, 0); x += r * 2 + fs * 0.3; }
     ctx.fillStyle = COL.ink; ctx.font = `600 ${Math.round(f)}px ${FONT}`;
     ctx.fillText(it.t, x, y);
     x += ctx.measureText(it.t).width + gapX;
@@ -836,20 +849,20 @@ function rateMax(vals) { const m = Math.max(10, ...vals); return Math.ceil(m / 5
 function drawRateGraph(ctx, W, H, fs, log, title) {
   const tw = timeWindow(log), P = tw.pts, y1 = rateMax(P.map(e => e.rate));
   const fr = graphFrame(ctx, W, H, fs, { title: title || 'Rate against time', xLabel: 'Time (s)',
-    yLabel: 'Rate (balls per second)', x0: tw.x0, x1: tw.x1, xStep: niceStep(tw.x1 - tw.x0, 6), y0: 0, y1, yStep: niceStep(y1, 4) });
+    yLabel: 'Rate (packets per second)', x0: tw.x0, x1: tw.x1, xStep: niceStep(tw.x1 - tw.x0, 6), y0: 0, y1, yStep: niceStep(y1, 4) });
   if (P.length < 2) { emptyNote(ctx, W, H, fs, fr, 'Press Play to collect data'); return fr; }
   ctx.beginPath();
   P.forEach((e, i) => i ? ctx.lineTo(fr.px(e.t), fr.py(e.rate)) : ctx.moveTo(fr.px(e.t), fr.py(e.rate)));
-  ctx.strokeStyle = COL.ball; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.strokeStyle = COL.packet; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
   return fr;
 }
 function drawScatter(ctx, W, H, fs, log, title) {
   const y1 = rateMax(log.map(e => e.rate));
   const fr = graphFrame(ctx, W, H, fs, { title: title || 'Rate against temperature difference',
-    xLabel: 'Temperature difference (°C)', yLabel: 'Rate (balls per second)',
+    xLabel: 'Temperature difference (°C)', yLabel: 'Rate (packets per second)',
     x0: 0, x1: 100, xStep: 20, y0: 0, y1, yStep: niceStep(y1, 4) });
   if (log.length < 2) { emptyNote(ctx, W, H, fs, fr, 'Press Play to collect points'); return fr; }
-  ctx.fillStyle = COL.ball;
+  ctx.fillStyle = COL.packet;
   for (const e of log) { ctx.beginPath(); ctx.arc(fr.px(Math.min(100, e.gap)), fr.py(e.rate), Math.max(2.5, fs * 0.18), 0, Math.PI * 2); ctx.fill(); }
   ctx.fillStyle = COL.muted; ctx.font = `italic ${Math.round(fs * 0.72)}px ${FONT}`;
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -988,7 +1001,7 @@ function updateCounters() {
       const s = L.s, pre = lanes.length > 1 ? 'Race ' + LETTER[i] + ': ' : '';
       return pre + 'left ' + OBJECTS[s.a.obj].name + ' at ' + fmtT(s.a.T) + ' (' + status(s, 'a') + '), right ' +
         OBJECTS[s.b.obj].name + ' at ' + fmtT(s.b.T) + ' (' + status(s, 'b') + '), material ' + MATERIALS[s.mat].name +
-        ', ' + s.counter + ' balls of energy per second' + (s.equilibrium ? ', same temperature, no more energy transfer' : '');
+        ', ' + s.counter + ' packets of energy per second' + (s.equilibrium ? ', same temperature, no more energy transfer' : '');
     }).join('. '));
   }
 }
@@ -1135,7 +1148,7 @@ function checkFeedback() {
   const right = went === f.p;
   showFeedback((right ? '✓ ' : '✗ ') + 'You predicted: it would ' + WORD[f.p] + '. It went: ' +
     (went === 'same' ? 'it stayed the same' : went) + ' – from about ' + Math.round(f.before) + ' to about ' +
-    Math.round(f.after) + ' balls per second. ' + why(f.ch, went, f.before, f.after), true);
+    Math.round(f.after) + ' packets per second. ' + why(f.ch, went, f.before, f.after), true);
 }
 function showFeedback(t, autoHide) {
   $('feedbackText').textContent = t; $('feedback').hidden = false;
