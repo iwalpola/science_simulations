@@ -10,7 +10,7 @@ as one file, and hosted on GitHub Pages. Do not introduce a build step, a bundle
 index.html                  the catalogue everything is listed in
 reactionbuilder/            drag-and-drop reaction builder (+ test.js)
 3dreactionscenes/           15 three.js scenes, one per GCSE reaction type
-particles/                  particle-theory scenes (Brownian motion, melting)
+particles/                  particle-theory scenes (Brownian motion, melting); ionic vs metallic under a push, then an alloy diagram (+ test-ionic-metallic.js)
 energy/                     energy stores and transfers, specific heat capacity (+ test-energy-scenes.js)
 electricity/                conduction and resistance (+ test-wire.js)
 human_anatomy/reflex-arc/   2D reflex arc story over a baked 3D model (+ bake-backdrop.js, test-reflex-arc.js)
@@ -63,6 +63,7 @@ An entry whose `u` no longer exists is a dead search result, so check that every
 cd 3dreactionscenes && node test-scenes.js      # ~14,500 checks
 cd particles        && node test-particles.js   # ~3,200 checks
 cd particles        && node test-render.js      # runs the scenes headlessly
+cd particles        && node test-ionic-metallic.js  # salt splits and metal holds on 3 seeds, same push, determinism, verdicts, alloy sticks where its zinc atoms touch, every frame
 cd energy           && node test-energy-scenes.js  # ~530 checks, incl. headless render
 cd reactionbuilder  && node test.js             # needs: npm install jsdom
 cd mechanics        && node test-projectiles.js # SUVAT identities for random segments, the worked examples' answers, drag, every frame, catalogue
@@ -179,6 +180,42 @@ knows about `innerWidth`, and it *measures* the bar and the legend with
 stage still fits.
 
 ---
+
+## Ionic or metallic: the break is not scripted
+
+`particles/ionic-vs-metallic.html` is plain 2D canvas in the energy pages' shell
+(stage 1000 × 620, bar at the bottom, teaching on the canvas), dark so the
+electrons show. It is a real simulation, run once and played back:
+
+- **One rule.** Coulomb between every pair, a hard core between ions, nothing
+  else. The bottom half's ions are held on springs; the top half's ions are
+  pushed ALONG only, one of their own spacings, then let go. The salt splitting
+  and the metal holding both emerge. Do not add a force that pulls the halves
+  apart or holds them together: the test checks the push is along `fx` only.
+- **The metal's electrons are the difference.** They are light, hot (`Te`
+  against `Ti`) and softened (`W_EE`, `R_CORE`), so they flow into whatever gap
+  the ions leave. The tuning is narrow: cooler or point-like electrons freeze
+  into a second lattice; an empty core too wide lets the copper swell and melt;
+  a block with two-neighbour corners sheds those ions. `test-ionic-metallic.js`
+  runs three seeds; keep it on three.
+- **Precomputed, then a lookup.** `makeRun()` is a stepper the page advances a
+  few hundred steps a frame (step counts, not a time budget, so the headless
+  test walks what a browser does); the test asserts chunked == one go. Keep
+  `Math.*` out of the MODEL's hot loops (it takes local copies): in a vm sandbox
+  each lookup is slow enough to make a run ten times longer.
+- **Verdicts are read off the run** (`verdict()`), never off the clock, so
+  "shatters" and "malleable" can only appear for a run that did it.
+- **The alloy chapter is a diagram, not the model, and says so.** Brass was
+  tried in the model (bigger Zn2+ ions among the copper, same push, and a
+  steady force too): it slid as far as copper or further, because in a slice
+  slid as a whole bigger atoms only prise the layers apart. Real alloys are
+  harder because solute atoms pin dislocations gliding through a big crystal,
+  which this size cannot show. So the last chapter is the textbook picture
+  (`DIAGRAM:BEGIN`/`END`, a pure function of `t`, no DOM): rows are pushed
+  aside just enough to clear each zinc atom, and the brass stops where its
+  two zinc atoms touch (`alloyJam()`); the test checks nothing overlaps on
+  the way and that the stop is that touch. Do not put alloy atoms back into
+  the MODEL expecting hardening to emerge.
 
 ## Projectiles: a matrix per stretch of flight, hidden until clicked
 

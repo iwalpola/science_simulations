@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ionic or metallic: push a layer along</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#eef2f7;--dim:#93a2b6;--line:rgba(147,162,182,.24);--panel:rgba(12,17,26,.92);--accent:#7fb0ff;--warm:#ffb07a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font-family:Nunito,system-ui,sans-serif;color:var(--ink);background:#070a10}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+
+#bar{position:fixed;left:12px;right:12px;bottom:12px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:9px 16px;box-shadow:0 8px 26px rgba(0,0,0,.4)}
+#label{display:flex;flex-direction:column;min-width:0}
+#kicker{font-size:11.5px;font-weight:800;color:var(--dim);letter-spacing:.5px;text-transform:uppercase}
+#title{font:600 21px/1.15 Fredoka,Nunito,sans-serif;color:var(--ink);white-space:nowrap}
+#key{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;font-weight:700;color:var(--dim)}
+.kitem{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.kdot{width:15px;height:15px;border-radius:50%;flex:none;box-shadow:inset -2px -2px 3px rgba(0,0,0,.4);
+  display:inline-grid;place-items:center;font:800 11px Nunito,sans-serif;color:rgba(20,24,30,.85)}
+.kdot.e{width:8px;height:8px;box-shadow:0 0 7px 2px rgba(255,224,112,.55)}
+.kdash{width:22px;text-align:center;font-weight:800;flex:none}
+#ctrl{display:flex;gap:6px;flex-wrap:wrap}
+#navwrap{display:flex;align-items:center;gap:10px;margin-left:auto}
+#replay{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);background:transparent;color:var(--ink);font-size:17px;cursor:pointer;flex:none}
+#replay:hover{background:rgba(255,255,255,.08)}
+.btn{font:700 13.5px Nunito,sans-serif;border:2px solid var(--line);border-radius:999px;padding:6px 13px;background:transparent;color:var(--ink);cursor:pointer}
+.btn.on{background:rgba(127,176,255,.25);border-color:rgba(127,176,255,.6)}
+button.navb{font:700 15px Nunito,sans-serif;border:none;border-radius:999px;padding:8px 16px;cursor:pointer}
+#prev{background:rgba(255,255,255,.08);color:var(--ink)}
+#next{background:#3a6fd9;color:#fff}
+button:disabled{opacity:.35;cursor:default}
+#dots{display:flex;gap:5px}
+#dots button{width:11px;height:11px;border-radius:50%;border:none;background:rgba(147,162,182,.35);padding:0;cursor:pointer}
+#dots button.on{background:var(--ink);transform:scale(1.3)}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+@media (max-width:860px){
+  #key{gap:9px;font-size:11px}
+  #bar{left:6px;right:6px;bottom:6px;padding:7px 10px;gap:10px}
+  #title{font-size:17px;white-space:normal}
+  #navwrap{gap:7px}
+  button.navb{padding:7px 12px;font-size:14px}
+}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A slice through a crystal of sodium chloride and one of copper. The bottom half of each is held still and the top half is pushed one ion along: the ionic crystal splits apart, the metal slides and holds together."></canvas>
+
+<div id="bar">
+  <div id="label"><span id="kicker"></span><span id="title"></span></div>
+  <div id="key" aria-label="Key"></div>
+  <div id="ctrl"></div>
+  <div id="navwrap">
+    <button id="replay" title="Replay this chapter" aria-label="Replay this chapter">&#8635;</button>
+    <button class="navb" id="prev">Back</button>
+    <div id="dots"></div>
+    <button class="navb" id="next">Next</button>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+const $=s=>document.querySelector(s);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const TAU=Math.PI*2;
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* MODEL:BEGIN */
+/* ===================================================================
+   THE MODEL
+   A slice through a crystal: one particle per ion, and in the metal one
+   per free electron. There is one rule between them -- opposite charges
+   attract, like charges repel (Coulomb's law) -- and a hard core, so ions
+   cannot pass through each other. Nothing is told to break or to hold.
+   The bottom half is held still, the top half's ions are pushed one ion
+   along, and what happens after that is whatever the charges do.
+
+   Ionic: Na+ and Cl- in the checkerboard of a sodium chloride slice.
+   Metal: Cu+ ions in close-packed layers, one free electron per ion
+   (copper gives one electron per atom to the sea). The electrons are
+   light and fast, so they get into whatever gaps the ions leave. That,
+   and nothing else, is the difference between the two.
+
+   The run is integrated ONCE (velocity Verlet with a seeded Langevin
+   thermostat, so a reload is identical) and recorded. The page plays the
+   record back by lookup, so every frame is a function of t, exactly as
+   the Brownian and melting scenes do. A run is a stepper: the page takes a
+   few hundred steps a frame so a projector never freezes on load, and
+   test-ionic-metallic.js drives it to the end in one go.
+   No DOM in here: the test pulls this block out of the page and runs it.
+   =================================================================== */
+/* local copies: a hot loop that looks up Math on every call is ten times
+   slower in a sandbox, which is where the test runs this */
+const {sqrt,exp,log,cos,abs,hypot,max,min,round,floor}=Math;
+
+const KINDS={
+  /* a = the spacing it is built at (it then relaxes to its own); s = core
+     radius and m = mass, in units where the Na-Cl distance starts at 1.13.
+     Cl- is drawn and modelled bigger than Na+: an anion is bigger than its
+     atom, a cation smaller. */
+  ionic:{cols:10,rows:8,a:1.13,ions:[{q:1,s:0.36,m:0.79,el:'Na'},{q:-1,s:0.64,m:1.22,el:'Cl'}],
+         Ti:0.012,gi:0.15,dt:0.01},
+  /* The electrons are kept far hotter than the ions (Te against Ti): real
+     conduction electrons move hundreds of times faster than the ions shake,
+     and a classical dot only gets between ions if it is fast. The hot
+     electrons keep warming the copper ions, so those need a stronger link
+     to the surroundings (gi) to sit at the same temperature as the salt. */
+  metal:{cols:10,rows:8,a:1.0,ions:[{q:1,s:0.45,m:1,el:'Cu'}],
+         eMass:0.04,Te:0.2,ge:0.4,Ti:0.012,gi:0.6,dt:0.004}
+};
+/* The same push for both: one ion along, over the same time, then let go. */
+const PUSH={settle:6,push:8,after:8,stroke:1,kd:6,warm:1,seed:20261210,rec:0.05};
+const TETHER=40;     /* springs holding the bottom half's ions to their places */
+const W_EE=0.6;      /* electron-electron Coulomb is softened over this width: an electron is a cloud, not a point */
+const R_CORE=0.3;    /* electron-ion Coulomb fades to nothing inside this: electrons are kept out of the ion's own core */
+const BOX={x0:-10,x1:10,y0:-7,y1:9.5};
+
+function mrng(seed){let s=seed>>>0||1;return()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
+function gauss(R){const u=max(1e-12,R()),v=R();return sqrt(-2*log(u))*cos(6.283185307179586*v);}
+const smooth01=u=>u<=0?0:u>=1?1:u*u*(3-2*u);
+
+function buildCrystal(kind){
+  const P=KINDS[kind],C=P.cols,R=P.rows,a=P.a,list=[];
+  const h=kind==='ionic'?a:a*sqrt(3)/2;
+  if(kind==='ionic'){
+    for(let j=0;j<R;j++)for(let i=0;i<C;i++){
+      const I=P.ions[(i+j)%2];
+      list.push({x:i*a,y:j*h,q:I.q,s:I.s,m:I.m,row:j,el:0,sp:(i+j)%2});
+    }
+  } else {
+    const I=P.ions[0],site=[];
+    for(let j=0;j<R;j++)for(let i=0;i<C;i++)site.push({x:i*a+(j%2?a/2:0),y:j*h,row:j});
+    /* a corner with only two neighbours is left off: in a block this small
+       the corners are the one place that is nothing like a real metal */
+    site.forEach(o=>{
+      let nb=0;site.forEach(q=>{if(q!==o&&hypot(q.x-o.x,q.y-o.y)<1.1*a)nb++;});
+      if(nb>=3)list.push({x:o.x,y:o.y,q:I.q,s:I.s,m:I.m,row:o.row,el:0,sp:0});
+    });
+    /* one free electron per ion, dropped into a gap beside it */
+    list.slice().forEach(o=>list.push({x:o.x+a/2,y:o.y+(o.row===R-1?-h/3:h/3),q:-1,s:0,m:P.eMass,row:-1,el:1,sp:2}));
+  }
+  const n=list.length,F=()=>new Float64Array(n);
+  const S={kind,P,n,h,x:F(),y:F(),vx:F(),vy:F(),fx:F(),fy:F(),q:F(),m:F(),s:F(),hx:F(),hy:F(),
+    el:new Uint8Array(n),sp:new Uint8Array(n),row:new Int16Array(n),held:new Uint8Array(n),upper:new Uint8Array(n),
+    U:0,Fd:0,a:a,g0:h};
+  let cx=0,cy=0;list.forEach(o=>{cx+=o.x;cy+=o.y;});cx/=n;cy/=n;
+  list.forEach((o,k)=>{S.x[k]=o.x-cx;S.y[k]=o.y-cy;S.q[k]=o.q;S.s[k]=o.s;S.m[k]=o.m;S.row[k]=o.row;S.el[k]=o.el;S.sp[k]=o.sp;});
+  relax(S,900);
+  for(let k=0;k<n;k++){
+    S.upper[k]=S.y[k]>0?1:0;
+    S.held[k]=(!S.el[k]&&S.y[k]<0)?1:0;
+    S.hx[k]=S.x[k];S.hy[k]=S.y[k];
+  }
+  S.g0=layerGap(S);
+  return S;
+}
+
+/* every force in the model */
+function forces(S,shift,kd){
+  const n=S.n,x=S.x,y=S.y,q=S.q,s=S.s,el=S.el,fx=S.fx,fy=S.fy;
+  const wee2=W_EE*W_EE,c4=R_CORE*R_CORE*R_CORE*R_CORE;
+  fx.fill(0);fy.fill(0);
+  let U=0;
+  for(let i=0;i<n;i++){
+    const xi=x[i],yi=y[i],qi=q[i],si=s[i],ei=el[i];
+    for(let j=i+1;j<n;j++){
+      const dx=xi-x[j],dy=yi-y[j],r2=dx*dx+dy*dy,qq=qi*q[j];
+      let f;
+      if(ei&&el[j]){                    /* electron-electron: qq/sqrt(r^2+w^2) */
+        const rs2=r2+wee2,rs=sqrt(rs2);
+        f=qq/(rs2*rs);U+=qq/rs;
+      } else if(ei||el[j]){             /* electron-ion: qq/r outside the core, falling to 0 inside */
+        const r=sqrt(r2),r4=r2*r2,D=r4+c4,g=r2*r/D,gp=r2*(3*c4-r4)/(D*D);
+        f=-qq*gp/r;U+=qq*g;
+      } else {                          /* ion-ion: qq/r and a hard core, (d/r)^9/(9d) */
+        const r=sqrt(r2),d=si+s[j],dr=d/r,d3=dr*dr*dr,p9=d3*d3*d3;
+        f=qq/(r2*r)+p9/(d*r2);U+=qq/r+p9/(9*d);
+      }
+      fx[i]+=f*dx;fy[i]+=f*dy;fx[j]-=f*dx;fy[j]-=f*dy;
+    }
+  }
+  /* The bottom half is held. The top half's ions are pushed ALONG only:
+     nothing pulls them up, down, together or apart. */
+  let Fd=0;
+  for(let i=0;i<n;i++){
+    if(S.held[i]){fx[i]-=TETHER*(x[i]-S.hx[i]);fy[i]-=TETHER*(y[i]-S.hy[i]);}
+    else if(kd>0&&S.upper[i]&&!el[i]){const f=-kd*(x[i]-S.hx[i]-shift);fx[i]+=f;Fd+=f;}
+    if(x[i]<BOX.x0)fx[i]+=30*(BOX.x0-x[i]);if(x[i]>BOX.x1)fx[i]-=30*(x[i]-BOX.x1);
+    if(y[i]<BOX.y0)fy[i]+=30*(BOX.y0-y[i]);if(y[i]>BOX.y1)fy[i]-=30*(y[i]-BOX.y1);
+  }
+  S.U=U;S.Fd=Fd;
+}
+
+/* Settle the block at absolute zero, electrons first and then everything,
+   so it starts at its own spacing rather than the one it was built at. */
+function relax(S,steps){
+  const dt=S.P.dt;
+  forces(S,0,0);
+  for(let st=0;st<steps;st++){
+    const all=st>steps/3;
+    for(let i=0;i<S.n;i++){
+      if(!S.el[i]&&!all)continue;
+      S.vx[i]=(S.vx[i]+dt*S.fx[i]/S.m[i])*0.96;S.vy[i]=(S.vy[i]+dt*S.fy[i]/S.m[i])*0.96;
+      S.x[i]+=dt*S.vx[i];S.y[i]+=dt*S.vy[i];
+    }
+    forces(S,0,0);
+  }
+  S.vx.fill(0);S.vy.fill(0);
+  /* y = 0 is halfway between the two middle rows: the plane it slips on */
+  const R=S.P.rows;let yu=0,nu=0,yl=0,nl=0,mx=0,nh=0;
+  for(let i=0;i<S.n;i++){if(S.el[i])continue;mx+=S.x[i];nh++;
+    if(S.row[i]===R/2){yu+=S.y[i];nu++;}if(S.row[i]===R/2-1){yl+=S.y[i];nl++;}}
+  const yc=(yu/nu+yl/nl)/2;mx/=nh;
+  for(let i=0;i<S.n;i++){S.x[i]-=mx;S.y[i]-=yc;}
+  /* the spacing along a row, as it relaxed: "one ion along" is this */
+  let sx=0,ns=0;
+  for(let i=0;i<S.n;i++)for(let j=0;j<S.n;j++)
+    if(i!==j&&!S.el[i]&&!S.el[j]&&S.row[i]===R/2&&S.row[j]===R/2){const d=abs(S.x[j]-S.x[i]);if(d<S.P.a*1.5){sx+=d;ns++;}}
+  S.a=sx/ns;
+}
+
+/* the distance between the two middle rows of ions */
+function layerGap(S){
+  const R=S.P.rows;let yu=0,nu=0,yl=0,nl=0;
+  for(let i=0;i<S.n;i++){if(S.el[i])continue;
+    if(S.row[i]===R/2){yu+=S.y[i];nu++;}if(S.row[i]===R/2-1){yl+=S.y[i];nl++;}}
+  return yu/nu-yl/nl;
+}
+
+/* Which ion in one middle row faces which in the other: within half an
+   ion along, and close enough above to feel it. */
+function facing(S,X,Y,i,j){
+  return abs(X(i)-X(j))<0.5*S.a&&Y(i)-Y(j)<2.5*S.a;
+}
+
+/* What the page reads off one moment of the run. slip is in ions along,
+   gap in multiples of the usual spacing between the layers; like and
+   unlike count the facing pairs across the slip with the same and with
+   opposite charges; band counts the electrons between the two rows. */
+function measure(S,t,shift){
+  let sx=0,n=0;
+  for(let i=0;i<S.n;i++)if(!S.el[i]&&S.upper[i]){sx+=S.x[i]-S.hx[i];n++;}
+  const R=S.P.rows,X=k=>S.x[k],Y=k=>S.y[k];let like=0,unlike=0,band=0;
+  for(let i=0;i<S.n;i++){
+    if(S.el[i]){if(abs(S.y[i])<S.g0*0.5)band++;continue;}
+    if(S.row[i]!==R/2)continue;
+    for(let j=0;j<S.n;j++){
+      if(S.el[j]||S.row[j]!==R/2-1)continue;
+      if(facing(S,X,Y,i,j)){if(S.q[i]*S.q[j]>0)like++;else unlike++;}
+    }
+  }
+  return {t,slip:sx/n/S.a,gap:layerGap(S)/S.g0,shift:shift/S.a,like,unlike,band,Fd:S.Fd};
+}
+
+function makeRun(kind,opt){
+  opt=Object.assign({},PUSH,opt||{});
+  const S=buildCrystal(kind),P=S.P,R=mrng(opt.seed),dt=P.dt;
+  const T=opt.settle+opt.push+opt.after,stroke=opt.stroke*S.a;
+  const shiftAt=t=>stroke*smooth01((t-opt.settle)/opt.push);
+  const kdAt=t=>t<opt.settle+opt.push?opt.kd:0;
+  const every=max(1,round(opt.rec/dt)),total=round(T/dt),warm=round(opt.warm/dt);
+  /* every particle starts at its own temperature, then warms through
+     opt.warm unrecorded so the record opens on a settled crystal */
+  for(let i=0;i<S.n;i++){const k=sqrt((S.el[i]?P.Te:P.Ti)/S.m[i]);S.vx[i]=k*gauss(R);S.vy[i]=k*gauss(R);}
+  forces(S,0,kdAt(0));
+  const run={kind,S,opt,T,stroke,frames:[],meas:[],rdt:every*dt,done:false,st:-warm,shiftAt};
+  function one(){
+    const t=max(0,run.st)*dt;
+    if(run.st>=0&&run.st%every===0){
+      const f=new Float32Array(2*S.n);
+      for(let i=0;i<S.n;i++){f[2*i]=S.x[i];f[2*i+1]=S.y[i];}
+      run.frames.push(f);run.meas.push(measure(S,t,shiftAt(t)));
+    }
+    for(let i=0;i<S.n;i++){S.vx[i]+=0.5*dt*S.fx[i]/S.m[i];S.vy[i]+=0.5*dt*S.fy[i]/S.m[i];}
+    for(let i=0;i<S.n;i++){S.x[i]+=dt*S.vx[i];S.y[i]+=dt*S.vy[i];}
+    for(let i=0;i<S.n;i++){
+      const g=S.el[i]?P.ge:P.gi,Tk=S.el[i]?P.Te:P.Ti;
+      const c1=exp(-g*dt),c2=sqrt((1-c1*c1)*Tk/S.m[i]);
+      S.vx[i]=c1*S.vx[i]+c2*gauss(R);S.vy[i]=c1*S.vy[i]+c2*gauss(R);
+    }
+    const tn=max(0,run.st+1)*dt;
+    forces(S,shiftAt(tn),kdAt(tn));
+    for(let i=0;i<S.n;i++){S.vx[i]+=0.5*dt*S.fx[i]/S.m[i];S.vy[i]+=0.5*dt*S.fy[i]/S.m[i];}
+    run.st++;
+  }
+  run.advance=function(steps){
+    for(let k=0;k<steps&&!run.done;k++){one();if(run.st>total)run.done=true;}
+    return run.done;
+  };
+  return run;
+}
+function runAll(kind,opt){const r=makeRun(kind,opt);while(!r.advance(1e6));return r;}
+
+/* How many oppositely charged neighbours an ion inside the slice has: the
+   caption quotes this rather than a typed number. */
+function neighbours(S){
+  let best=0;
+  for(let i=0;i<S.n;i++){
+    if(S.el[i])continue;let k=0;
+    for(let j=0;j<S.n;j++)if(j!==i&&!S.el[j]&&S.q[i]*S.q[j]<0&&hypot(S.hx[i]-S.hx[j],S.hy[i]-S.hy[j])<1.3*S.a)k++;
+    best=max(best,k);
+  }
+  return best;
+}
+
+/* The verdicts. They are read off the run, never off the clock, so the
+   page cannot say "it shatters" about a crystal that did not. */
+const SPLIT=1.5;     /* the layers count as apart at 1.5x their usual gap */
+function verdict(run,simT){
+  const m=run.meas,o=run.opt,last=min(m.length-1,floor(simT/run.rdt+1e-9));
+  let split=false,slid=false,like=false,always=true;
+  for(let i=0;i<=last;i++){
+    const x=m[i];
+    if(x.gap>=SPLIT)split=true;
+    if(x.slip>=0.9)slid=true;
+    if(x.like>=3)like=true;
+    if(x.t>=o.settle&&x.band<1)always=false;
+  }
+  const released=simT>=o.settle+o.push+2;
+  return {pushing:simT>=o.settle,like,split,slid,always,
+    holds:released&&!split&&slid&&always};
+}
+/* MODEL:END */
+
+/* ===================================================================
+   DRAWING
+   The stage is a fixed SW x SH space, scaled into whatever the bar
+   leaves; everything below is laid out in stage coordinates.
+   =================================================================== */
+const SW=1000,SH=620;
+const canvas=$('#c'),ctx=canvas.getContext('2d');
+let dpr=1,stage={x:0,y:0,s:1};
+
+/* the repo's palette: sodium as in the alkali story, chlorine as in every
+   reaction scene, copper as in the resistance story, zinc as in the
+   displacement scenes, electrons everywhere */
+const COL={Na:'#d9cbb0',Cl:'#4fbf72',Cu:'#c8763c',Zn:'#9fb0c2',e:'#ffe070',
+  attract:'#7fa8c2',repel:'#ff6b5a',push:'#7fb0ff',clamp:'#3b4453',ink:'#eef2f7',dim:'#93a2b6'};
+const RATE=2;          /* model time units per second of playback */
+const HOLD=3;          /* seconds the end of a push is held before it plays again */
+
+function hex2(h){const n=parseInt(h.slice(1),16);return [n>>16,n>>8&255,n&255];}
+function mix(h,k,to){const c=hex2(h),t=to||[255,255,255];return 'rgb('+c.map((v,i)=>Math.round(v+(t[i]-v)*k)).join(',')+')';}
+function rr(x,y,w,h,r){
+  r=Math.min(r,w/2,h/2);
+  ctx.beginPath();ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function txt(s,x,y,o){
+  o=o||{};
+  ctx.font=(o.font||'700 15px Nunito, sans-serif');
+  ctx.textAlign=o.align||'left';ctx.textBaseline=o.base||'alphabetic';
+  if(o.halo){ctx.lineWidth=o.halo;ctx.strokeStyle=o.haloCol||'rgba(7,10,16,.92)';ctx.strokeText(s,x,y);}
+  ctx.fillStyle=o.col||COL.ink;ctx.fillText(s,x,y);
+}
+/* wrapped text; returns the y below the last line */
+function para(s,x,y,w,o){
+  o=o||{};const lh=o.lh||21;
+  ctx.font=(o.font||'700 15px Nunito, sans-serif');
+  const words=String(s).split(' ');let line='';
+  words.forEach(wd=>{
+    const tryL=line?line+' '+wd:wd;
+    if(ctx.measureText(tryL).width>w&&line){txt(line,x,y,o);y+=lh;line=wd;}
+    else line=tryL;
+  });
+  if(line){txt(line,x,y,o);y+=lh;}
+  return y;
+}
+function pill(s,x,y,o){
+  o=o||{};
+  const f=o.font||'800 15px Nunito, sans-serif';
+  ctx.font=f;
+  const w=ctx.measureText(s).width+2*(o.pad||12),h=o.h||28;
+  const x0=o.align==='center'?x-w/2:(o.align==='right'?x-w:x);
+  rr(x0,y-h/2,w,h,h/2);
+  ctx.fillStyle=o.bg||'rgba(16,22,33,.94)';ctx.fill();
+  ctx.lineWidth=2;ctx.strokeStyle=o.bd||'rgba(147,162,182,.5)';ctx.stroke();
+  txt(s,x0+w/2,y+1,{font:f,align:'center',base:'middle',col:o.col||COL.ink});
+  return {x:x0,y:y-h/2,w,h};
+}
+function arrow(x1,y1,x2,y2,col,w,head){
+  const a=Math.atan2(y2-y1,x2-x1),hd=head||w*3.2;
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2-Math.cos(a)*hd*0.8,y2-Math.sin(a)*hd*0.8);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x2,y2);
+  ctx.lineTo(x2-Math.cos(a-0.45)*hd,y2-Math.sin(a-0.45)*hd);
+  ctx.lineTo(x2-Math.cos(a+0.45)*hd,y2-Math.sin(a+0.45)*hd);
+  ctx.closePath();ctx.fill();
+}
+
+/* An ion: a shaded ball with its charge on it. Its radius is the core
+   radius the model gives it, so what you see is what collides. */
+const ION={Na:{col:COL.Na,sign:'+'},Cl:{col:COL.Cl,sign:'−'},Cu:{col:COL.Cu,sign:'+'},Zn:{col:COL.Zn,sign:'+'}};
+function ionBall(x,y,r,el,alpha){
+  const I=ION[el];
+  ctx.globalAlpha=alpha===undefined?1:alpha;
+  const g=ctx.createRadialGradient(x-r*0.35,y-r*0.4,r*0.08,x,y,r);
+  g.addColorStop(0,mix(I.col,0.5));g.addColorStop(1,I.col);
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill();
+  ctx.lineWidth=1.3;ctx.strokeStyle=mix(I.col,0.45,[0,0,0]);ctx.stroke();
+  if(r>6)txt(I.sign,x,y+r*0.05,{font:'800 '+(r*1.05).toFixed(1)+'px Nunito, sans-serif',align:'center',base:'middle',col:'rgba(18,22,28,.82)'});
+  ctx.globalAlpha=1;
+}
+function electronGlow(x,y,k){
+  const R=0.62*k,g=ctx.createRadialGradient(x,y,0,x,y,R);
+  g.addColorStop(0,'rgba(255,224,112,.30)');g.addColorStop(1,'rgba(255,224,112,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,R,0,TAU);ctx.fill();
+}
+function electronDot(x,y,k,big){
+  const r=Math.max(2.6,0.1*k)*(big?1.5:1);
+  ctx.fillStyle=COL.e;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill();
+  ctx.lineWidth=1;ctx.strokeStyle='rgba(120,90,0,.9)';ctx.stroke();
+}
+
+/* ------------------------------------------------------------------
+   Runs, advanced a few hundred steps a frame. Step counts, not a time
+   budget, so the headless test walks exactly what a browser does.
+   ------------------------------------------------------------------ */
+const STEPS={ionic:300,metal:90};
+const runs={};
+function getRun(kind){if(!runs[kind])runs[kind]=makeRun(kind);return runs[kind];}
+function work(first){
+  const order=[first,'ionic','metal'].filter(Boolean);
+  for(const k of order){const r=getRun(k);if(!r.done){r.advance(STEPS[k]);return;}}
+}
+/* furthest model time a run can show yet */
+const avail=r=>r.done?r.T:Math.max(0,(r.frames.length-2)*r.rdt);
+
+function sample(run,simT,out){
+  const fr=run.frames,n=fr.length;
+  let u=clamp(simT/run.rdt,0,n-1);
+  const i=Math.floor(u),f=u-i,A=fr[i],B=fr[Math.min(n-1,i+1)];
+  for(let k=0;k<A.length;k++)out[k]=A[k]+(B[k]-A[k])*f;
+  return out;
+}
+function measAt(run,simT){const m=run.meas;return m[clamp(Math.round(simT/run.rdt),0,m.length-1)];}
+const bufs={};
+function posAt(run,simT,tag){
+  const key=run.kind+(tag||'');
+  if(!bufs[key]||bufs[key].length!==2*run.S.n)bufs[key]=new Float32Array(2*run.S.n);
+  return sample(run,simT,bufs[key]);
+}
+
+/* ------------------------------------------------------------------
+   One view of one crystal at model time simT
+   ------------------------------------------------------------------ */
+function viewMap(V){
+  const k=V.k,ox=V.x+V.w/2,oy=V.y+V.top*k;
+  return {k,X:x=>ox+x*k,Y:y=>oy-y*k};
+}
+
+function crystal(run,simT,V,o){
+  o=o||{};
+  const S=run.S,M=viewMap(V),k=M.k,p=posAt(run,simT,o.tag);
+  const X=i=>M.X(p[2*i]),Y=i=>M.Y(p[2*i+1]);
+  const R=S.P.rows,ionic=S.kind==='ionic';
+  const push=o.mode!=='still',me=measAt(run,simT),opt=run.opt;
+
+  ctx.save();
+  rr(V.x,V.y,V.w,V.h,14);ctx.fillStyle='rgba(255,255,255,.025)';ctx.fill();
+  ctx.lineWidth=1.5;ctx.strokeStyle='rgba(147,162,182,.2)';ctx.stroke();
+  ctx.beginPath();rr(V.x,V.y,V.w,V.h,14);ctx.clip();
+
+  /* the clamp: what holds the bottom half still */
+  let lx=1e9,hx=-1e9,ly=1e9;
+  for(let i=0;i<S.n;i++)if(S.held[i]){lx=Math.min(lx,S.hx[i]-S.s[i]);hx=Math.max(hx,S.hx[i]+S.s[i]);ly=Math.min(ly,S.hy[i]-S.s[i]);}
+  if(push){
+    const jw=0.55*k,top=M.Y(-0.12*S.a),bot=M.Y(ly-0.25);
+    ctx.fillStyle=COL.clamp;
+    rr(M.X(lx-0.12)-jw,top,jw,bot-top,5);ctx.fill();
+    rr(M.X(hx+0.12),top,jw,bot-top,5);ctx.fill();
+    rr(M.X(lx-0.12)-jw,bot,M.X(hx+0.12)-M.X(lx-0.12)+2*jw,0.45*k,5);ctx.fill();
+    txt('held still',M.X((lx+hx)/2),bot+0.45*k+18,{font:'800 14px Nunito, sans-serif',align:'center',col:COL.dim});
+  }
+
+  /* the plane the layers slide on */
+  if(push){
+    ctx.setLineDash([3,6]);ctx.lineWidth=1.2;ctx.strokeStyle='rgba(238,242,247,.28)';
+    ctx.beginPath();ctx.moveTo(V.x+8,M.Y(0));ctx.lineTo(V.x+V.w-8,M.Y(0));ctx.stroke();ctx.setLineDash([]);
+  }
+
+  /* the sea: a glow round every electron, which overlap into one */
+  if(!ionic){
+    ctx.globalCompositeOperation='lighter';
+    for(let i=0;i<S.n;i++)if(S.el[i])electronGlow(X(i),Y(i),k);
+    ctx.globalCompositeOperation='source-over';
+  }
+
+  /* forces between ions: dashed for attraction, red for repulsion */
+  if(ionic){
+    ctx.setLineDash([4,4]);ctx.lineWidth=1.8;ctx.strokeStyle=COL.attract;
+    if(!push){
+      /* every nearest pair of opposite charges attracts */
+      for(let i=0;i<S.n;i++)for(let j=i+1;j<S.n;j++){
+        if(S.q[i]*S.q[j]>0)continue;
+        const d=Math.hypot(p[2*i]-p[2*j],p[2*i+1]-p[2*j+1]);
+        if(d>1.25*S.a)continue;
+        ctx.globalAlpha=0.6;ctx.beginPath();ctx.moveTo(X(i),Y(i));ctx.lineTo(X(j),Y(j));ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);ctx.globalAlpha=1;
+  }
+  const reps=[];
+  if(ionic&&push){
+    /* only across the slip, where it changes: what each ion faces */
+    const PX=i=>p[2*i],PY=i=>p[2*i+1];
+    for(let i=0;i<S.n;i++){
+      if(S.row[i]!==R/2)continue;
+      for(let j=0;j<S.n;j++){
+        if(S.row[j]!==R/2-1||!facing(S,PX,PY,i,j))continue;
+        const w=1-Math.abs(PX(i)-PX(j))/(0.5*S.a);
+        if(S.q[i]*S.q[j]<0){
+          ctx.setLineDash([4,4]);ctx.lineWidth=2.2;ctx.strokeStyle=COL.attract;ctx.globalAlpha=0.25+0.65*w;
+          ctx.beginPath();ctx.moveTo(X(i),Y(i));ctx.lineTo(X(j),Y(j));ctx.stroke();
+          ctx.setLineDash([]);ctx.globalAlpha=1;
+        } else reps.push([i,j,w]);
+      }
+    }
+    reps.forEach(([i,j,w])=>{
+      ctx.globalAlpha=0.25+0.5*w;ctx.lineWidth=7;ctx.strokeStyle='rgba(255,107,90,.45)';
+      ctx.beginPath();ctx.moveTo(X(i),Y(i));ctx.lineTo(X(j),Y(j));ctx.stroke();ctx.globalAlpha=1;
+    });
+  }
+
+  /* the ions */
+  for(let i=0;i<S.n;i++){
+    if(S.el[i])continue;
+    const el=ionic?(S.sp[i]===0?'Na':'Cl'):'Cu';
+    ionBall(X(i),Y(i),S.s[i]*k,el);
+  }
+  /* repulsion arrows on top: each ion pushed away from the one it faces */
+  reps.forEach(([i,j,w])=>{
+    if(w<0.25)return;
+    const dx=X(i)-X(j),dy=Y(i)-Y(j),d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,L=0.62*k;
+    ctx.globalAlpha=clamp(w*1.4,0,1);
+    arrow(X(i)+ux*S.s[i]*k*0.3,Y(i)+uy*S.s[i]*k*0.3,X(i)+ux*L,Y(i)+uy*L,COL.repel,3.2,10);
+    arrow(X(j)-ux*S.s[j]*k*0.3,Y(j)-uy*S.s[j]*k*0.3,X(j)-ux*L,Y(j)-uy*L,COL.repel,3.2,10);
+    ctx.globalAlpha=1;
+  });
+
+  /* the electrons, with short tails where they are moving between layers */
+  if(!ionic){
+    if(push&&o.trails){
+      ctx.lineWidth=1.6;ctx.lineCap='round';
+      for(let i=0;i<S.n;i++){
+        if(!S.el[i]||Math.abs(p[2*i+1])>0.75*S.g0)continue;
+        ctx.strokeStyle='rgba(255,224,112,.45)';ctx.beginPath();
+        for(let s=0;s<=10;s++){
+          const tt=Math.max(0,simT-s*0.06),q=sample(run,tt,trailBuf(run));
+          const x=M.X(q[2*i]),y=M.Y(q[2*i+1]);
+          if(s===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+        }
+        ctx.stroke();
+      }
+    }
+    for(let i=0;i<S.n;i++)if(S.el[i])electronDot(X(i),Y(i),k);
+  }
+
+  /* the push: an arrow on the top half while it is being pushed */
+  if(push){
+    const t0=opt.settle-0.6,t1=opt.settle+opt.push;
+    const a=simT<t0?0:simT<opt.settle?(simT-t0)/0.6:simT<t1?1:clamp(1-(simT-t1)/1.2,0,1);
+    if(a>0){
+      let ux=1e9,uy0=1e9,uy1=-1e9;
+      for(let i=0;i<S.n;i++)if(S.upper[i]&&!S.el[i]){ux=Math.min(ux,S.hx[i]-S.s[i]);uy0=Math.min(uy0,S.hy[i]);uy1=Math.max(uy1,S.hy[i]);}
+      const sh=run.shiftAt(simT),ym=M.Y((uy0+uy1)/2);
+      const xe=M.X(ux+sh)-0.25*k,xs=xe-1.9*k;
+      ctx.globalAlpha=a;
+      arrow(xs,ym,xe,ym,COL.push,0.36*k,0.85*k);
+      txt('push',(xs+xe)/2-0.2*k,ym-0.45*k,{font:'800 16px Nunito, sans-serif',align:'center',col:COL.push,halo:4});
+      ctx.globalAlpha=1;
+    }
+  }
+
+  /* the electron the still chapter follows: a ring and where it has been */
+  if(o.track!==undefined){
+    const i=o.track;ctx.lineWidth=2;ctx.strokeStyle='rgba(255,224,112,.75)';ctx.beginPath();
+    for(let s=0;s<=60;s++){
+      const tt=o.trackT(s),q=sample(run,tt,trailBuf(run));
+      const x=M.X(q[2*i]),y=M.Y(q[2*i+1]);
+      if(s===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.globalAlpha=0.6;ctx.stroke();ctx.globalAlpha=1;
+    ctx.lineWidth=2.5;ctx.strokeStyle='#fff3c0';
+    ctx.beginPath();ctx.arc(X(i),Y(i),0.32*k,0,TAU);ctx.stroke();
+    electronDot(X(i),Y(i),k,true);
+  }
+  ctx.restore();
+  return {M,p,me,reps:reps.length};
+}
+const tbufs={};
+function trailBuf(run){if(!tbufs[run.kind])tbufs[run.kind]=new Float32Array(2*run.S.n);return tbufs[run.kind];}
+
+/* ------------------------------------------------------------------
+   The gap between the layers against time, straight off the run
+   ------------------------------------------------------------------ */
+function gapGraph(list,simT,G){
+  ctx.save();
+  rr(G.x,G.y,G.w,G.h,12);ctx.fillStyle='rgba(255,255,255,.03)';ctx.fill();
+  ctx.lineWidth=1.2;ctx.strokeStyle='rgba(147,162,182,.2)';ctx.stroke();
+  txt('Gap between the two middle layers',G.x+12,G.y+22,{font:'800 14px Nunito, sans-serif'});
+  const pl={x:G.x+44,y:G.y+36,w:G.w-58,h:G.h-66};
+  const T=list[0].run.T,y0=0.8,y1=2.2;
+  const PX=t=>pl.x+t/T*pl.w,PY=g=>pl.y+pl.h-(clamp(g,y0,y1)-y0)/(y1-y0)*pl.h;
+  ctx.strokeStyle='rgba(147,162,182,.45)';ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.moveTo(pl.x,pl.y);ctx.lineTo(pl.x,pl.y+pl.h);ctx.lineTo(pl.x+pl.w,pl.y+pl.h);ctx.stroke();
+  [1,1.5,2].forEach(g=>txt('×'+g,pl.x-6,PY(g)+4,{font:'700 12px Nunito, sans-serif',align:'right',col:COL.dim}));
+  ctx.setLineDash([4,5]);ctx.strokeStyle='rgba(238,242,247,.3)';
+  ctx.beginPath();ctx.moveTo(pl.x,PY(1));ctx.lineTo(pl.x+pl.w,PY(1));ctx.stroke();ctx.setLineDash([]);
+  /* the push, shaded on the time axis */
+  const o=list[0].run.opt;
+  ctx.fillStyle='rgba(127,176,255,.12)';ctx.fillRect(PX(o.settle),pl.y,PX(o.settle+o.push)-PX(o.settle),pl.h);
+  txt('pushed',(PX(o.settle)+PX(o.settle+o.push))/2,pl.y+pl.h-6,{font:'700 12px Nunito, sans-serif',align:'center',col:COL.push});
+  txt('time',pl.x+pl.w,pl.y+pl.h+18,{font:'700 12px Nunito, sans-serif',align:'right',col:COL.dim});
+  list.forEach(L=>{
+    const m=L.run.meas,last=Math.min(m.length-1,Math.floor(simT/L.run.rdt));
+    ctx.strokeStyle=L.col;ctx.lineWidth=3;ctx.lineJoin='round';ctx.beginPath();
+    for(let i=0;i<=last;i++){const x=PX(m[i].t),y=PY(m[i].gap);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}
+    ctx.stroke();
+    if(last>=0){
+      const q=m[last];ctx.fillStyle=L.col;ctx.beginPath();ctx.arc(PX(q.t),PY(q.gap),5,0,TAU);ctx.fill();
+      if(L.label)txt(L.label,Math.min(PX(q.t)+8,pl.x+pl.w-4),PY(q.gap)+(q.gap>1.9?16:-8),{font:'800 13px Nunito, sans-serif',col:L.col,align:PX(q.t)>pl.x+pl.w-80?'right':'left',halo:3});
+    }
+  });
+  ctx.restore();
+}
+
+/* a checklist line that lights up once the run has got there */
+function step(s,on,x,y,w,col){
+  ctx.globalAlpha=on?1:0.38;
+  ctx.fillStyle=on?(col||COL.push):'rgba(147,162,182,.5)';
+  ctx.beginPath();ctx.arc(x+8,y-5,6,0,TAU);ctx.fill();
+  const yy=para(s,x+24,y,w-24,{font:'700 15px Nunito, sans-serif',lh:20,col:on?COL.ink:COL.dim});
+  ctx.globalAlpha=1;
+  return yy+8;
+}
+
+function footnote(s){txt(s,SW/2,SH-6,{font:'700 12.5px Nunito, sans-serif',align:'center',col:'#6f7d92'});}
+
+/* DIAGRAM:BEGIN
+   The alloy chapter is a drawn diagram, not the simulation, and says so on
+   screen. In a slice of a few dozen ions slid as a whole, bigger atoms only
+   prise the layers apart; what makes a real alloy harder is the bigger atoms
+   snagging the line where slipping has got to (a dislocation) as it travels
+   through a big crystal, and that needs far more atoms than this page runs.
+   So this is the textbook picture, drawn as a pure function of t. What is
+   not typed: where each ion sits is worked out from the sizes (a row next to
+   a zinc atom is pushed aside just enough to clear it), and where the brass
+   stops is where its two zinc atoms touch. No DOM in here. */
+const ALLOY={a:46,cols:11,rows:4,zr:1.25,lowZn:6,upZn:5,t0:1.5,push:4,L:10};
+/* the push both get, in spacings, at time t of the loop */
+function alloyPush(t){return smooth01((t-ALLOY.t0)/ALLOY.push);}
+/* the upper zinc starts as the lower one's diagonal neighbour, and its
+   layer can go on until the two touch */
+function alloyJam(){
+  const A=ALLOY,a=A.a,rZ=A.zr*a/2,dx0=(A.lowZn-A.upZn)*a;
+  return (dx0-Math.sqrt(Math.max(0,4*rZ*rZ-a*a)))/a;
+}
+function alloyShift(kind,t){const u=alloyPush(t);return kind==='brass'?Math.min(u,alloyJam()):u;}
+/* every ion, rows counted up from the held bottom one, x and y in pixels
+   with y up; s is how far the top half has moved, in spacings */
+function alloyLayout(kind,s){
+  const A=ALLOY,a=A.a,r=a/2,rZ=A.zr*r,need=r+rZ,brass=kind==='brass',half=A.rows/2,out=[];
+  const zn=brass?[{x:A.lowZn*a,y:(half-1)*a,up:0},{x:(A.upZn+s)*a,y:half*a,up:1}]:[];
+  for(let i=0;i<A.cols;i++){
+    let lift=0,drop=0;
+    /* away from the slip, row by row: a row must clear any zinc atom and
+       the row it rests on */
+    for(let up=1;up>=0;up--){
+      for(let q=0;q<half;q++){
+        const j=up?half+q:half-1-q,line=j*a;
+        let x=(i+(up?s:0))*a,el='Cu',rad=r;
+        const own=zn.find(z=>z.up===up&&Math.abs(z.y-line)<1e-9);
+        if(own){
+          const zi=Math.round(own.x/a-(up?s:0));
+          if(i===zi){el='Zn';rad=rZ;}
+          else x+=Math.sign(i-zi)*(rZ-r);   /* the row is pushed aside either side */
+        }
+        if(el==='Cu')zn.forEach(z=>{
+          if(Math.abs(z.y-line)<1e-9)return;
+          const dx=x-z.x;if(Math.abs(dx)>=need)return;
+          const c=Math.sqrt(need*need-dx*dx);
+          if(up&&line>z.y)lift=Math.max(lift,z.y+c-line);
+          if(!up&&line<z.y)drop=Math.max(drop,line-(z.y-c));
+        });
+        out.push({x,y:line+(up?lift:-drop),r:rad,el,up,row:j,col:i});
+      }
+      lift=0;drop=0;
+    }
+  }
+  return out;
+}
+/* DIAGRAM:END */
+
+/* ------------------------------------------------------------------
+   Chapters
+   ------------------------------------------------------------------ */
+const VIEW1={x:14,y:62,w:630,h:530,k:36,top:8.0};
+const RC={x:664,y:62,w:322};
+
+const CH=[
+  {id:'ionic',kind:'ionic',mode:'still',kick:'Ionic lattice',title:'Sodium chloride: ions with opposite charges'},
+  {id:'ionicPush',kind:'ionic',mode:'push',kick:'Ionic lattice',title:'Push a layer along: it shatters'},
+  {id:'metal',kind:'metal',mode:'still',kick:'Metallic lattice',title:'Copper: positive ions in a sea of electrons'},
+  {id:'metalPush',kind:'metal',mode:'push',kick:'Metallic lattice',title:'Push a layer along: it slides'},
+  {id:'both',mode:'both',kick:'Side by side',title:'The same push: brittle or malleable'},
+  {id:'alloy',mode:'diagram',kick:'Alloys',title:'Brass: different-sized atoms stop the layers sliding'}
+];
+
+let cur=0,localT=0,slow=false;
+const KEY={
+  ionic:'<span class="kitem"><span class="kdot" style="background:'+COL.Na+'">+</span>sodium ion Na⁺</span>'+
+        '<span class="kitem"><span class="kdot" style="background:'+COL.Cl+';width:19px;height:19px">−</span>chloride ion Cl⁻</span>'+
+        '<span class="kitem"><span class="kdash" style="color:'+COL.attract+'">- -</span>attraction</span>',
+  ionicPush:'<span class="kitem"><span class="kdash" style="color:'+COL.attract+'">- -</span>attraction</span>'+
+        '<span class="kitem"><span class="kdash" style="color:'+COL.repel+'">↕</span>repulsion</span>',
+  metal:'<span class="kitem"><span class="kdot" style="background:'+COL.Cu+'">+</span>copper ion Cu⁺</span>'+
+        '<span class="kitem"><span class="kdot e" style="background:'+COL.e+'"></span>delocalised electron</span>',
+  metalPush:'<span class="kitem"><span class="kdot" style="background:'+COL.Cu+'">+</span>copper ion</span>'+
+        '<span class="kitem"><span class="kdot e" style="background:'+COL.e+'"></span>electron</span>',
+  both:'<span class="kitem"><span class="kdash" style="color:'+COL.repel+'">↕</span>like charges repel</span>'+
+        '<span class="kitem"><span class="kdot e" style="background:'+COL.e+'"></span>electron</span>',
+  alloy:'<span class="kitem"><span class="kdot" style="background:'+COL.Cu+'">+</span>copper ion</span>'+
+        '<span class="kitem"><span class="kdot" style="background:'+COL.Zn+';width:19px;height:19px">+</span>zinc ion</span>'+
+        '<span class="kitem"><span class="kdot e" style="background:'+COL.e+'"></span>electron</span>'
+};
+
+/* The time each chapter shows. A still chapter swings back and forth over
+   the settled crystal (thermal jiggling looks the same either way round);
+   a push chapter plays the run, holds the end, and plays it again. */
+function simTime(c,run){
+  if(c.mode==='still'){
+    const L=run.opt.settle-0.3,u=(localT*RATE)%(2*L);
+    return u>L?2*L-u:u;
+  }
+  return Math.min(localT*RATE,run.T);
+}
+
+function scene(){
+  const c=CH[cur];
+  if(c.mode==='both'){bothView();return;}
+  if(c.mode==='diagram'){alloyView();return;}
+  const run=getRun(c.kind);
+  if(!run.frames.length){waiting();return;}
+  /* never play past what has been worked out yet: a push waits for it,
+     a still chapter shows the newest moment there is */
+  let simT=simTime(c,run),short=false;
+  if(!run.done&&simT>avail(run)){
+    short=true;simT=avail(run);
+    if(c.mode!=='still')localT=simT/RATE;
+  }
+
+  const ionic=c.kind==='ionic';
+  let o={mode:c.mode,trails:!ionic};
+  if(c.mode==='still'&&!ionic){
+    /* follow the electron that wanders furthest over the settle */
+    if(run.track===undefined&&avail(run)>=run.opt.settle)run.track=wanderer(run);
+    if(run.track!==undefined){
+      const base=localT;
+      o.track=run.track;
+      o.trackT=s=>{const lt=Math.max(0,base-s*0.025),L=run.opt.settle-0.3,u=(lt*RATE)%(2*L);return u>L?2*L-u:u;};
+    }
+  }
+  const r=crystal(run,simT,VIEW1,o);
+  const v=verdict(run,simT);
+  let y=RC.y+16;
+
+  if(c.id==='ionic'){
+    y=para('Every ion is surrounded by ions with the opposite charge.',RC.x,y+8,RC.w,{font:'600 22px Fredoka, Nunito, sans-serif',lh:28});
+    y+=10;
+    y=callout(y,'Na',
+      'Sodium ion, Na⁺. A sodium atom that has lost one electron, so it is positive.');
+    y=callout(y,'Cl',
+      'Chloride ion, Cl⁻. A chlorine atom that has gained one electron, so it is negative, and bigger than Na⁺.');
+    ctx.setLineDash([4,4]);ctx.lineWidth=2;ctx.strokeStyle=COL.attract;
+    ctx.beginPath();ctx.moveTo(RC.x+4,y-5);ctx.lineTo(RC.x+40,y-5);ctx.stroke();ctx.setLineDash([]);
+    y=para('Strong electrostatic attraction between opposite charges, in every direction.',RC.x+52,y,RC.w-52,{lh:20});
+    y+=14;
+    const nb=neighbours(run.S);
+    y=para('Each ion inside this slice has '+nb+' neighbours of the opposite charge (6 in the real 3D crystal). That is what holds it together.',RC.x,y,RC.w,{font:'700 15px Nunito, sans-serif',lh:20,col:COL.dim});
+    footnote('One slice through the crystal, '+ionCount(run)+' ions. A real crystal has billions of layers. The ions are drawn at their real relative sizes.');
+  }
+
+  if(c.id==='metal'){
+    y=para('Layers of positive ions in a sea of delocalised electrons.',RC.x,y+8,RC.w,{font:'600 22px Fredoka, Nunito, sans-serif',lh:28});
+    y+=10;
+    y=callout(y,'Cu','Copper ion, Cu⁺. Each copper atom has given one electron to the sea.');
+    y=callout(y,'e','Delocalised electron: not stuck to any one ion. The tail on the ringed one shows where it has just been.');
+    y+=4;
+    y=para('The positive ions are held together by their attraction to the electrons between them. Every ion has the sea all round it.',RC.x,y,RC.w,{lh:20});
+    footnote('One slice, '+ionCount(run)+' ions and the same number of electrons. Real electrons are spread out as clouds, not dots, and move far faster.');
+  }
+
+  if(c.mode==='push'){
+    const me=r.me;
+    pill('pushed along: '+Math.max(0,me.slip).toFixed(1)+' ions',RC.x,y+4,{font:'800 15px Nunito, sans-serif',bd:COL.push});
+    pill('gap: ×'+me.gap.toFixed(2),RC.x+RC.w,y+4,{font:'800 15px Nunito, sans-serif',align:'right',bd:me.gap>=SPLIT?COL.repel:'rgba(147,162,182,.5)'});
+    y+=40;
+    if(ionic){
+      y=step('Bottom half held, top half pushed one ion along.',v.pushing,RC.x,y,RC.w);
+      y=step('Now + faces + and − faces − across the layers.',v.like,RC.x,y,RC.w,COL.repel);
+      y=step('Like charges repel: the layers spring apart.',v.split,RC.x,y,RC.w,COL.repel);
+    } else {
+      y=step('Bottom half held, top half pushed one ion along.',v.pushing,RC.x,y,RC.w);
+      y=step('The layers of ions slide over each other.',v.slid,RC.x,y,RC.w);
+      y=step('The electrons move too, so there are always some between the layers: now '+r.me.band+'.',v.slid&&v.always,RC.x,y,RC.w,COL.e);
+    }
+    gapGraph([{run,col:ionic?COL.repel:COL.e}],simT,{x:RC.x,y:Math.max(y+4,330),w:RC.w,h:190});
+    if(ionic&&v.split)verdictPill('SHATTERS — ionic compounds are brittle',VIEW1,COL.repel);
+    if(!ionic&&v.holds)verdictPill('STILL IN ONE PIECE — metals bend: they are malleable',VIEW1,COL.e);
+    footnote(ionic
+      ?'Nothing in the model is told to break: the only rule is that opposite charges attract and like charges repel.'
+      :'The same rule as the salt: opposite charges attract, like charges repel. The electrons are what is different.');
+  }
+  if(short)pill('working out what happens next…',VIEW1.x+VIEW1.w/2,VIEW1.y+VIEW1.h-22,{align:'center',font:'700 13px Nunito, sans-serif'});
+}
+
+function ionCount(run){let n=0;for(let i=0;i<run.S.n;i++)if(!run.S.el[i])n++;return n;}
+function wanderer(run){
+  const S=run.S,a=run.frames[0],L=Math.floor((run.opt.settle-0.3)/run.rdt);
+  let best=-1,bi=S.el.indexOf(1);
+  for(let i=0;i<S.n;i++){
+    if(!S.el[i])continue;
+    /* inside the block, not on its surface, and travelling far */
+    if(Math.abs(a[2*i])>2.5||Math.abs(a[2*i+1]-1)>1.6)continue;
+    let path=0;for(let f=1;f<=L;f++){const A=run.frames[f-1],B=run.frames[f];path+=Math.hypot(B[2*i]-A[2*i],B[2*i+1]-A[2*i+1]);}
+    const far=Math.hypot(run.frames[L][2*i]-a[2*i],run.frames[L][2*i+1]-a[2*i+1]);
+    if(far+0.1*path>best){best=far+0.1*path;bi=i;}
+  }
+  return bi;
+}
+
+function callout(y,el,s){
+  const x=RC.x;
+  if(el==='e'){
+    ctx.globalCompositeOperation='lighter';electronGlow(x+18,y-6,40);ctx.globalCompositeOperation='source-over';
+    electronDot(x+18,y-6,40,true);
+  } else {
+    const r=el==='Na'?10:el==='Cl'?17:el==='Zn'?16:13;
+    ionBall(x+18,y-6,r,el);
+  }
+  return para(s,x+46,y,RC.w-46,{lh:20})+12;
+}
+
+function verdictPill(s,V,col){
+  pill(s,V.x+V.w/2,V.y+30,{align:'center',font:'800 18px Nunito, sans-serif',h:38,bd:col,bg:'rgba(10,14,21,.94)'});
+}
+
+function bothView(){
+  const A=getRun('ionic'),B=getRun('metal');
+  if(!A.frames.length||!B.frames.length){waiting();return;}
+  const T=A.T,want=Math.min(localT*RATE,T);
+  const can=Math.min(avail(A),avail(B));
+  const short=(!A.done||!B.done)&&want>can;
+  if(short)localT=can/RATE;
+  const simT=Math.min(localT*RATE,T);
+  const VA={x:14,y:62,w:480,h:368,k:24,top:8.4},VB={x:506,y:62,w:480,h:368,k:27,top:6.8};
+  crystal(A,simT,VA,{mode:'push',tag:'L'});
+  crystal(B,simT,VB,{mode:'push',tag:'R',trails:true});
+  txt('Sodium chloride: ionic',VA.x+14,VA.y+26,{font:'600 19px Fredoka, Nunito, sans-serif',halo:4});
+  txt('Copper: metallic',VB.x+14,VB.y+26,{font:'600 19px Fredoka, Nunito, sans-serif',halo:4});
+  const va=verdict(A,simT),vb=verdict(B,simT);
+  if(va.split)pill('SHATTERS: brittle',VA.x+VA.w-14,VA.y+24,{align:'right',bd:COL.repel,font:'800 15px Nunito, sans-serif'});
+  if(vb.holds)pill('SLIDES: malleable',VB.x+VB.w-14,VB.y+24,{align:'right',bd:COL.e,font:'800 15px Nunito, sans-serif'});
+  gapGraph([{run:A,col:COL.repel,label:'ionic'},{run:B,col:COL.e,label:'metal'}],simT,{x:14,y:440,w:380,h:156});
+  let y=462;const x=412,w=574;
+  y=para('Ionic: the layers are + and − in turn. Move one along by one ion and like charges meet, repel, and the crystal splits.',x,y,w,{lh:21});
+  y+=6;
+  y=para('Metal: every layer is the same + ions in the same sea of electrons. Move one along and nothing has changed: the layers slide, and the metal bends instead of breaking.',x,y,w,{lh:21});
+  footnote('Both crystals are pushed the same distance in the same time, then let go.');
+  if(short)pill('working out what happens next…',SW/2,VA.y+VA.h-20,{align:'center',font:'700 13px Nunito, sans-serif'});
+}
+
+/* ------------------------------------------------------------------
+   The alloy diagram: pure copper above, brass below, the same push
+   ------------------------------------------------------------------ */
+const eh=k=>{const v=Math.sin(k*12.9898+78.233)*43758.5453;return v-Math.floor(v);};
+function alloyPanel(P,t){
+  const A=ALLOY,a=A.a,r=a/2,brass=P.kind==='brass';
+  const u=alloyPush(t),s=alloyShift(P.kind,t),jam=brass&&u>alloyJam();
+  const ox=P.x+92,oy=P.y+P.h-40,X=x=>ox+x,Y=y=>oy-y;
+  const right=ox+(A.cols-1)*a+a+r;
+  rr(P.x,P.y,P.w,P.h,14);ctx.fillStyle='rgba(255,255,255,.025)';ctx.fill();
+  ctx.lineWidth=1.2;ctx.strokeStyle='rgba(147,162,182,.18)';ctx.stroke();
+  txt(P.title,P.x+16,P.y+28,{font:'600 19px Fredoka, Nunito, sans-serif'});
+  /* the sea, then its electrons, then the ions over them */
+  rr(ox-r-6,Y(3*a+r+6),(A.cols-1)*a+a+2*r+12,3*a+2*r+12,r);
+  ctx.fillStyle='rgba(255,224,112,.06)';ctx.fill();
+  for(let k=0;k<30;k++){
+    const q=k+(brass?100:0),w=0.9+0.8*eh(q+5);
+    const ex=-r+eh(q)*((A.cols-1)*a+a+2*r)+0.4*a*Math.sin(w*t+6*eh(q+7));
+    const ey=-r+eh(q+31)*(3*a+2*r)+0.3*a*Math.cos(1.3*w*t+6*eh(q+11));
+    electronDot(X(ex),Y(ey),30);
+  }
+  /* held bar and the slip line */
+  rr(ox-r-8,oy+r+7,(A.cols-1)*a+2*r+16,9,4);ctx.fillStyle=COL.clamp;ctx.fill();
+  txt('held',ox-r-14,oy+r+16,{font:'700 12px Nunito, sans-serif',align:'right',col:COL.dim});
+  ctx.setLineDash([5,6]);ctx.lineWidth=1.5;ctx.strokeStyle='rgba(238,242,247,.28)';
+  ctx.beginPath();ctx.moveTo(ox-r-10,Y(1.5*a));ctx.lineTo(right+8,Y(1.5*a));ctx.stroke();ctx.setLineDash([]);
+  /* stuck and still being pushed: the top half strains against the zinc */
+  const pushing=t>=A.t0&&t<A.t0+A.push+1.5;
+  const tremble=jam&&pushing&&!reduceMotion?1.6*Math.sin(t*70):0;
+  alloyLayout(P.kind,s).forEach(o=>ionBall(X(o.x+(o.up?tremble:0)),Y(o.y),o.r,o.el));
+  if(pushing){
+    const x2=ox-r-6+s*a+tremble;
+    arrow(P.x+14,Y(2.5*a),x2,Y(2.5*a),jam?COL.repel:COL.push,5);
+    txt('push',P.x+14,Y(2.5*a)-12,{font:'800 13px Nunito, sans-serif',col:jam?COL.repel:COL.push});
+  }
+  if(jam){
+    const zl={x:A.lowZn*a,y:a},zu={x:(A.upZn+s)*a,y:2*a},mx=X((zl.x+zu.x)/2),my=Y((zl.y+zu.y)/2);
+    ctx.lineWidth=3;ctx.strokeStyle=COL.repel;ctx.beginPath();ctx.arc(mx,my,11,0,TAU);ctx.stroke();
+    txt('caught here',mx+18,my+5,{font:'800 14px Nunito, sans-serif',col:COL.repel,halo:4});
+    pill('STUCK: harder to bend',P.x+P.w-14,P.y+26,{align:'right',bd:COL.repel,font:'800 15px Nunito, sans-serif'});
+  } else if(s>=1-1e-9){
+    pill('SLID: one ion along',P.x+P.w-14,P.y+26,{align:'right',bd:COL.e,font:'800 15px Nunito, sans-serif'});
+  }
+  return {s,jam};
+}
+function alloyView(){
+  const t=localT,A=ALLOY;
+  const cu=alloyPanel({x:14,y:62,w:630,h:258,kind:'copper',title:'Pure copper'},t);
+  const br=alloyPanel({x:14,y:330,w:630,h:262,kind:'brass',title:'Brass: copper with zinc mixed in'},t);
+  let y=RC.y+16;
+  y=para('An alloy is a metal mixed with other elements.',RC.x,y+8,RC.w,{font:'600 22px Fredoka, Nunito, sans-serif',lh:28});
+  y+=10;
+  y=callout(y,'Cu','Copper ion.');
+  y=callout(y,'Zn','Zinc ion: a different size from copper.');
+  y=para('The different-sized atoms distort the layers.',RC.x,y,RC.w,{lh:20});
+  y+=16;
+  y=step('The same push on both.',t>=A.t0,RC.x,y,RC.w);
+  y=step('Copper: the layers slide over each other.',cu.s>=1-1e-9,RC.x,y,RC.w,COL.e);
+  y=step('Brass: the layers catch on the bigger atoms and stop.',br.jam,RC.x,y,RC.w,COL.repel);
+  y=step('It takes a bigger force to make the layers slide, so alloys are harder than pure metals.',br.jam&&t>=A.t0+A.push,RC.x,y,RC.w,COL.repel);
+  footnote('A diagram, not the simulation. Zinc atoms are only a little bigger than copper ones: drawn much bigger here.');
+}
+
+function waiting(){pill('building the crystal…',SW/2,SH/2,{align:'center'});}
+
+/* ------------------------------------------------------------------
+   Bar, controls and the loop
+   ------------------------------------------------------------------ */
+const dots=$('#dots');
+CH.forEach((c,i)=>{const b=document.createElement('button');b.setAttribute('aria-label','Chapter '+(i+1));b.onclick=()=>show(i);dots.appendChild(b);});
+
+function show(n){
+  cur=clamp(n,0,CH.length-1);
+  const c=CH[cur];
+  $('#kicker').textContent=c.kick+' · '+(cur+1)+' of '+CH.length;
+  $('#title').textContent=c.title;
+  [...dots.children].forEach((d,i)=>d.classList.toggle('on',i===cur));
+  $('#prev').disabled=cur===0;
+  $('#next').textContent=cur===CH.length-1?'Start again':'Next';
+  $('#key').innerHTML=KEY[c.id];
+  localT=0;
+  /* the one per-chapter control: watch the push at less than half speed */
+  $('#ctrl').innerHTML=c.mode==='still'?'':'<button class="btn'+(slow?' on':'')+'" id="slowBtn">Slow motion</button>';
+  const sb=$('#slowBtn');
+  if(sb)sb.onclick=()=>{slow=!slow;sb.className='btn'+(slow?' on':'');};
+  resize();
+}
+$('#prev').onclick=()=>show(cur-1);
+$('#next').onclick=()=>show(cur===CH.length-1?0:cur+1);
+$('#replay').onclick=()=>{localT=0;};
+addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight')show(Math.min(cur+1,CH.length-1));
+  if(e.key==='ArrowLeft')show(cur-1);
+});
+
+function furniture(sel,fallback){const e=$(sel);return (e&&e.offsetHeight)||fallback;}
+function resize(){
+  dpr=Math.min(devicePixelRatio||1,2);
+  const w=innerWidth,h=innerHeight;
+  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  canvas.style.width=w+'px';canvas.style.height=h+'px';
+  const barH=Math.min(furniture('#bar',66),h*0.4)+18;
+  const ax=10,ay=10,aw=w-20,ah=Math.max(140,h-20-barH);
+  const s=Math.min(aw/SW,ah/SH);
+  stage={s,x:ax+(aw-SW*s)/2,y:ay+(ah-SH*s)/2};
+}
+addEventListener('resize',resize);
+
+let last=performance.now();
+function frame(now){
+  const dt=Math.min((now-last)/1000,0.05);last=now;
+  const c=CH[cur];
+  work(c.kind||'ionic');
+  localT+=dt*(reduceMotion?0.35:1)*(slow&&c.mode!=='still'?0.4:1);
+  if(c.mode==='diagram'){if(localT>ALLOY.L)localT=0;}
+  else if(c.mode!=='still'&&localT*RATE>getRun(c.kind||'ionic').T+HOLD*RATE)localT=0;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const g=ctx.createLinearGradient(0,0,0,innerHeight);
+  g.addColorStop(0,'#0d131d');g.addColorStop(1,'#070a10');
+  ctx.fillStyle=g;ctx.fillRect(0,0,innerWidth,innerHeight);
+  ctx.save();
+  ctx.translate(stage.x,stage.y);ctx.scale(stage.s,stage.s);
+  ctx.beginPath();ctx.rect(-4,-4,SW+8,SH+8);ctx.clip();
+  scene();
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+resize();show(0);requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
